@@ -9,7 +9,9 @@
 
     Phase bodies live in src\ReAgent.*.psm1. The table below is runtime execution
     order; docs/mvp/MVP_PLAN.md gives the development order, which differs
-    deliberately.
+    deliberately. Phase 8 (HostPrivacy) runs second: it closes the Windows
+    error-reporting, telemetry and cloud-sync channels before anything else
+    runs. See tools\Initialize-REHost.ps1 to run or audit it on its own.
 .PARAMETER ConfigPath
     Path to re-agent.config.json. Defaults to the copy beside this script.
     Resolved in the body, not as a parameter default: $PSScriptRoot is empty
@@ -61,7 +63,7 @@ $CodexHome = [IO.Path]::GetFullPath($CodexHome)
 
 $moduleNames = @('Common', 'Config', 'Discovery', 'Prereqs', 'Symbols',
     'Tokens', 'Json', 'Servers', 'Generate', 'Skills', 'Verify', 'Manifest',
-    'CodexAdapter', 'CodexWorkspace', 'CodexVerify', 'Codex')
+    'CodexAdapter', 'CodexWorkspace', 'CodexVerify', 'Codex', 'HostPrivacy')
 foreach ($m in $moduleNames) {
     $modulePath = "$PSScriptRoot\src\ReAgent.$m.psm1"
     if (-not (Test-Path -LiteralPath $modulePath)) {
@@ -114,6 +116,7 @@ $context = @{
     Attended      = [bool]$Attended
     VerifyOnly    = [bool]$VerifyOnly
     ServerResults = @()
+    HostPrivacyResults = @()
     SkillResults  = @()
     AgentResults  = @()
     CodexWorkspaceConfiguration = $null
@@ -131,6 +134,15 @@ $phaseTable = @(
             Assert-Preflight -Inventory $c.Inventory -VerifyOnly:$c.VerifyOnly
             Assert-Preflight -Inventory $c.Inventory -VerifyOnly:$c.VerifyOnly `
                 -Agent Codex -CodexPath $c.CodexPath }
+    }
+    # Runs right after inventory and before anything is downloaded, so no later phase
+    # (installers, MCP servers, Ghidra) runs while crash/telemetry channels are open.
+    # Id 8 keeps the ids of the existing phases stable; -VerifyOnly never runs it.
+    @{ Id   = 8; Name = 'HostPrivacy'
+        Test = { Test-HostPrivacyCompliant }
+        Fn   = { param($c)
+            $c.HostPrivacyResults = @(Invoke-HostPrivacy -WhatIf:$WhatIfPreference)
+            Assert-HostPrivacyApplied -Result $c.HostPrivacyResults }
     }
     @{ Id   = 1; Name = 'Prerequisites'
         Test = { param($c) Test-PrereqSatisfied -Inventory $c.Inventory }
