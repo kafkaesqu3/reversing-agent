@@ -590,3 +590,54 @@ enabled_tools = ["decompile_function"]
         $got.Agents[0].Servers.Count | Should -Be 0
     }
 }
+
+Describe 'native-cli-stdio manifest records' {
+    BeforeAll {
+        function New-KunaCfgServer {
+            [PSCustomObject]@{
+                name = 'kuna'; enabled = $true; kind = 'native-cli-stdio'; transport = 'stdio'
+                bind = '127.0.0.1'; port = 0; auth = 'none'
+                source = [PSCustomObject]@{ pin = 'v1.808' }
+                allowRoots = @('C:\re\samples'); allowFiles = @()
+                jobs = 'auto'; callTimeoutSeconds = 300; maxResponseBytes = 48000
+            }
+        }
+    }
+
+    It 'replays a native-cli-stdio launch command without an inventory' {
+        $state = Join-Path $TestDrive 'nc-replay'
+        $null = New-Item -ItemType Directory -Path $state -Force
+        $cfg = [PSCustomObject]@{
+            version = 1
+            paths = [PSCustomObject]@{ toolRoot = 'C:\re'; agentRoot = 'C:\re\agent'
+                stateRoot = $state }
+            mcpServers = @(New-KunaCfgServer)
+        }
+        Write-TestManifest -StateRoot $state -Servers @(
+            @{ name = 'kuna'; kind = 'native-cli-stdio'; status = 'installed'
+                version = '1.808'; reason = '' })
+        $one = @(Get-RecordedServerResult -Config $cfg -Inventory $null)[0]
+        $one.Command.Arguments[0..1] -join ' ' | Should -Be '-m kuna_mcp'
+        $one.Command.Env.KUNA_SPECS | Should -Be 'C:\re\kuna\v1.808\specs'
+    }
+
+    It 'writes server details when present and omits the key otherwise' {
+        $state = Join-Path $TestDrive 'nc-details'
+        $cfg = [PSCustomObject]@{
+            version = 1
+            paths = [PSCustomObject]@{ stateRoot = $state; agentRoot = (Join-Path $state 'a') }
+            mcpServers = @()
+        }
+        $with = New-ServerResult -Server (New-KunaCfgServer) -Status 'installed' `
+            -Details @{ selfTest = @{ Functions = 32 } }
+        $plain = New-ServerResult -Server ([PSCustomObject]@{ name = 'p'; kind = 'venv-http'
+                enabled = $true; transport = 'http'; bind = '127.0.0.1'; port = 1; auth = 'none' }) `
+            -Status 'installed'
+        $ctx = @{ Config = $cfg; Inventory = $null; ServerResults = @($with, $plain)
+            VerifyResults = @(); SkillResults = @() }
+        $null = Write-Manifest -Context $ctx -PhaseResults @()
+        $m = Get-Content -LiteralPath (Join-Path $state 'manifest.json') -Raw | ConvertFrom-Json
+        $m.servers[0].details.selfTest.Functions | Should -Be 32
+        $m.servers[1].PSObject.Properties.Name | Should -Not -Contain 'details'
+    }
+}

@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 
 # Depends on Write-ReAgentLog and Write-Utf8NoBomFile (Common), and on
-# New-ServerResult and Get-WindbgLaunchCommand (Servers), all imported by
+# New-ServerResult and Get-StdioLaunchCommand (Servers), all imported by
 # Install-REAgent.ps1 before this module.
 
 function Get-SkillPackProp {
@@ -309,6 +309,32 @@ function Get-RecordedCodexWorkspaceResult {
         Agents = $agents; OmittedServers = $omitted }
 }
 
+function ConvertTo-ManifestServerRecord {
+    <#
+    .SYNOPSIS
+        Builds one manifest servers[] record from a server result.
+    .DESCRIPTION
+        details is written only when the install produced some (a native-cli-stdio
+        self-test, asset root, wrapper lock hash), so every other record keeps its
+        existing shape.
+    .PARAMETER Result
+        From New-ServerResult.
+    .EXAMPLE
+        ConvertTo-ManifestServerRecord -Result $r
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Result)
+    $rec = [ordered]@{
+        name = $Result.Name; kind = $Result.Kind; status = $Result.Status
+        version = $Result.Version; transport = $Result.Transport
+        bind = $Result.Bind; port = $Result.Port; reason = $Result.Reason
+    }
+    if ($Result.PSObject.Properties.Name -contains 'Details' -and $Result.Details) {
+        $rec.details = $Result.Details
+    }
+    return $rec
+}
+
 function Write-Manifest {
     <#
     .SYNOPSIS
@@ -371,13 +397,7 @@ function Write-Manifest {
                     durationMs = $_.DurationMs; error = $_.ErrorMessage
                 }
             })
-        servers       = @($servers | ForEach-Object {
-                [ordered]@{
-                    name = $_.Name; kind = $_.Kind; status = $_.Status
-                    version = $_.Version; transport = $_.Transport
-                    bind = $_.Bind; port = $_.Port; reason = $_.Reason
-                }
-            })
+        servers       = @($servers | ForEach-Object { ConvertTo-ManifestServerRecord -Result $_ })
         skills        = @($skillResults | Sort-Object Namespace | ForEach-Object {
                 ConvertTo-ManifestSkillRecord -Result $_ })
         verification  = @($Context.VerifyResults | ForEach-Object {
@@ -451,8 +471,8 @@ function Get-RecordedServerResult {
         if (-not $entry) { continue }
 
         $command = $null
-        if ($s.kind -eq 'venv-stdio' -and $Inventory) {
-            $command = Get-WindbgLaunchCommand -Config $Config -Inventory $Inventory
+        if ($s.transport -eq 'stdio') {
+            $command = Get-StdioLaunchCommand -Server $s -Config $Config -Inventory $Inventory
         }
         $results += New-ServerResult -Server $s -Status $entry.status `
             -Reason $entry.reason -Version $entry.version -Command $command
@@ -603,6 +623,7 @@ function Get-RecordedAgentResult {
 }
 
 Export-ModuleMember -Function Get-ManualStep, Write-Manifest, Get-RecordedServerResult, `
+    ConvertTo-ManifestServerRecord, `
     Get-SkillPackProp, Test-SkillPackReviewGap, Get-RecordedSkillResult, `
     ConvertTo-ManifestSkillRecord, Get-ManifestSkillEntry, Get-RecordedAgentResult, `
     ConvertTo-CodexWorkspaceManifestRecord, Get-RecordedCodexWorkspaceResult

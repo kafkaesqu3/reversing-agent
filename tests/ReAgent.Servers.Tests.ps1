@@ -1685,3 +1685,151 @@ Describe 'Install-LibGhidraExtension' {
             Should -Throw '*12.1.2*'
     }
 }
+
+Describe 'native-cli-stdio install' {
+    BeforeAll {
+        $Script:NcCfg = [PSCustomObject]@{
+            paths = [PSCustomObject]@{ toolRoot = "$TestDrive"; agentRoot = "$TestDrive\agent" }
+        }
+        function Get-NcServer {
+            [PSCustomObject]@{
+                name = 'kuna'; kind = 'native-cli-stdio'; enabled = $true; transport = 'stdio'
+                bind = '127.0.0.1'; port = 0; auth = 'none'
+                source = [PSCustomObject]@{ type = 'github-release'; repo = 'Noelo-Lab/kuna'
+                    pin = 'v1.808'; sha256 = [PSCustomObject]@{} }
+                wrapper = [PSCustomObject]@{ path = 'tools/kuna-mcp'
+                    lock = 'tools/kuna-mcp/requirements.lock' }
+                allowRoots = @('C:\re\samples', 'C:\re\agent\cases')
+                allowFiles = @('C:\Windows\System32\winver.exe')
+                jobs = 'auto'; callTimeoutSeconds = 300; maxResponseBytes = 48000
+            }
+        }
+    }
+
+    It 'roots the install at toolRoot\name\pin' {
+        Get-NativeCliRoot -Server (Get-NcServer) -Config $Script:NcCfg |
+            Should -Be (Join-Path $TestDrive 'kuna\v1.808')
+    }
+
+    It 'builds the spec 5.3 launch command' {
+        $c = Get-NativeCliLaunchCommand -Server (Get-NcServer) -Config $Script:NcCfg
+        $c.Executable | Should -BeLike '*mcp\venvs\kuna\Scripts\python.exe'
+        $a = $c.Arguments -join ' '
+        $a | Should -BeLike '-m kuna_mcp --kuna *kuna\v1.808\kuna.exe --specs *kuna\v1.808\specs*'
+        $a | Should -BeLike '*--expect-version 1.808 *'
+        $a | Should -BeLike '*--allow-root C:\re\samples --allow-root C:\re\agent\cases *'
+        $a | Should -BeLike '*--allow-file C:\Windows\System32\winver.exe *'
+        $a | Should -BeLike "*--cases-root $TestDrive\agent\cases *"
+        $a | Should -BeLike '*--jobs auto --timeout 300 --max-bytes 48000'
+        $c.Env.KUNA_SPECS | Should -BeLike '*kuna\v1.808\specs'
+    }
+
+    It 'dispatches stdio launch commands by kind' {
+        Get-StdioLaunchCommand -Server (Get-NcServer) -Config $Script:NcCfg -Inventory $null |
+            Should -Not -BeNullOrEmpty
+        $http = Get-NcServer; $http.kind = 'venv-http'
+        Get-StdioLaunchCommand -Server $http -Config $Script:NcCfg -Inventory $null |
+            Should -BeNullOrEmpty
+        $windbg = Get-NcServer; $windbg.kind = 'venv-stdio'
+        Get-StdioLaunchCommand -Server $windbg -Config $Script:NcCfg -Inventory $null |
+            Should -BeNullOrEmpty
+    }
+
+    It 'uses the in-box tar, never the first tar on PATH' {
+        Get-InboxTarPath | Should -Be (Join-Path $env:SystemRoot 'System32\tar.exe')
+    }
+
+    It 'discards a partial staging directory and never renames it' {
+        $root = Join-Path $TestDrive 'kuna\v1.808'
+        New-Item -ItemType Directory -Force "$root.partial" | Out-Null
+        Mock -ModuleName ReAgent.Servers Expand-Archive { throw 'corrupt zip' }
+        # Zip only: hashtable order is undefined, and a tarball first would fail in tar.exe
+        # with a different message before the mocked Expand-Archive is reached.
+        { Expand-NativeCliRelease -Server (Get-NcServer) -Root $root `
+                -Assets @{ 'kuna-v1.808-windows-x86_64.zip' = 'z' } } |
+            Should -Throw '*corrupt zip*'
+        Test-Path $root | Should -BeFalse
+        Test-Path "$root.partial" | Should -BeFalse
+    }
+
+    It 'flattens the zip top directory and expands the tarball into one root' {
+        $src = Join-Path $TestDrive 'src'
+        New-Item -ItemType Directory -Force "$src\kuna-v1.808-windows-x86_64", "$src\specs" |
+            Out-Null
+        'exe' | Set-Content "$src\kuna-v1.808-windows-x86_64\kuna.exe"
+        'spec' | Set-Content "$src\specs\x86.sla"
+        $zip = Join-Path $TestDrive 'k.zip'
+        Compress-Archive -Path "$src\kuna-v1.808-windows-x86_64" -DestinationPath $zip
+        $tgz = Join-Path $TestDrive 's.tar.gz'
+        & (Get-InboxTarPath) -czf $tgz -C $src specs
+        $root = Join-Path $TestDrive 'flat\v1.808'
+        New-Item -ItemType Directory -Force (Split-Path $root) | Out-Null
+        Expand-NativeCliRelease -Server (Get-NcServer) -Root $root `
+            -Assets @{ 'kuna-v1.808-windows-x86_64.zip' = $zip; 'kuna-v1.808-specs.tar.gz' = $tgz } |
+            Out-Null
+        Test-Path "$root\kuna.exe" | Should -BeTrue
+        Test-Path "$root\specs\x86.sla" | Should -BeTrue
+        Test-Path "$root.partial" | Should -BeFalse
+    }
+
+    It 'performs no expand, venv install or self-test on a steady-state second run' {
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'a' = 'x'; 'b' = 'y' } }
+        Mock -ModuleName ReAgent.Servers Test-NativeCliVersion { $true }
+        Mock -ModuleName ReAgent.Servers Expand-NativeCliRelease { throw 'should not expand' }
+        Mock -ModuleName ReAgent.Servers Get-WrapperVenvState {
+            @{ Current = $true; Version = '0.1.0'; LockHash = 'ab' } }
+        Mock -ModuleName ReAgent.Servers Invoke-WrapperVenvInstall { throw 'should not install' }
+        Mock -ModuleName ReAgent.Servers Get-CachedSelfTest {
+            @{ Jobs = 'auto'; Functions = 32; Failed = 0; Seconds = 1 } }
+        Mock -ModuleName ReAgent.Servers Invoke-NativeCliExport { throw 'should not self-test' }
+        $r = Install-NativeCliStdioServer -Server (Get-NcServer) -Config $Script:NcCfg `
+            -Inventory ([PSCustomObject]@{ Uv = 'uv.exe' })
+        $r.Status | Should -Be 'installed'
+        $r.Version | Should -Be '1.808'
+        $r.Details.selfTest.Functions | Should -Be 32
+        $r.Command.Arguments[1] | Should -Be 'kuna_mcp'
+    }
+
+    It 'reports not-installed without uv' {
+        (Install-NativeCliStdioServer -Server (Get-NcServer) -Config $Script:NcCfg `
+                -Inventory ([PSCustomObject]@{ Uv = $null })).Status | Should -Be 'not-installed'
+    }
+
+    It 'fails with the jobs:1 remedy when only a single-worker export passes' {
+        Mock -ModuleName ReAgent.Servers Get-CachedSelfTest { $null }
+        Mock -ModuleName ReAgent.Servers Invoke-NativeCliExport {
+            if ($Jobs -eq 'auto') { @{ Ok = $false; Detail = 'worker crash' } }
+            else { @{ Ok = $true; Functions = 32; Failed = 0; Seconds = 2 } }
+        }
+        { Test-NativeCliExport -Server (Get-NcServer) -Config $Script:NcCfg -Root $TestDrive } |
+            Should -Throw '*"jobs": 1*'
+    }
+
+    It 'names the WSL1 fallback when even one worker fails' {
+        Mock -ModuleName ReAgent.Servers Get-CachedSelfTest { $null }
+        Mock -ModuleName ReAgent.Servers Invoke-NativeCliExport { @{ Ok = $false; Detail = 'x' } }
+        { Test-NativeCliExport -Server (Get-NcServer) -Config $Script:NcCfg -Root $TestDrive } |
+            Should -Throw '*WSL1*'
+    }
+
+    It 'records a passing self-test so the next run skips it' {
+        $root = Join-Path $TestDrive 'cache-root'
+        New-Item -ItemType Directory -Force $root | Out-Null
+        Mock -ModuleName ReAgent.Servers Invoke-NativeCliExport {
+            @{ Ok = $true; Functions = 32; Failed = 0; Seconds = 0.5 } }
+        (Test-NativeCliExport -Server (Get-NcServer) -Config $Script:NcCfg -Root $root).Functions |
+            Should -Be 32
+        (Get-CachedSelfTest -Root $root -Jobs 'auto').Functions | Should -Be 32
+    }
+
+    It 'routes the kind through the dispatcher' {
+        Mock -ModuleName ReAgent.Servers Install-NativeCliStdioServer { 'routed' }
+        Install-McpServer -Server (Get-NcServer) -Config $Script:NcCfg -Inventory @{} |
+            Should -Be 'routed'
+    }
+
+    It 'carries details on the server result' {
+        $r = New-ServerResult -Server (Get-NcServer) -Status 'installed' -Details @{ a = 1 }
+        $r.Details.a | Should -Be 1
+    }
+}

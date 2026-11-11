@@ -23,6 +23,8 @@ function New-ServerResult {
         The version actually installed, where that is discoverable.
     .PARAMETER Command
         Resolved launch command, for stdio servers.
+    .PARAMETER Details
+        Kind-specific install facts the manifest records (e.g. a self-test result).
     .EXAMPLE
         New-ServerResult -Server $s -Status 'installed' -Version '0.2.5'
     #>
@@ -35,7 +37,8 @@ function New-ServerResult {
         [Parameter(Mandatory)][string]$Status,
         [string]$Reason = '',
         [string]$Version = '',
-        [object]$Command = $null
+        [object]$Command = $null,
+        [hashtable]$Details = $null
     )
     if ($Script:ValidServerStatus -notcontains $Status) {
         throw ("Invalid server status '$Status'. Expected one of: " +
@@ -56,6 +59,7 @@ function New-ServerResult {
         Reason    = $Reason
         Version   = $Version
         Command   = $Command
+        Details   = $Details
     }
 }
 
@@ -1136,6 +1140,481 @@ function Install-NativeSseServer {
     return New-ServerResult -Server $Server -Status 'installed' -Version $Server.source.pin
 }
 
+function Get-NativeCliRoot {
+    <#
+    .SYNOPSIS
+        Returns where a native-cli-stdio server's pinned release is expanded.
+    .DESCRIPTION
+        One directory per pin, so an upgrade never overwrites the binaries a
+        running server holds open, and the manifest can name the live one.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .EXAMPLE
+        Get-NativeCliRoot -Server $s -Config $cfg   # C:\re\kuna\v1.808
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server, [Parameter(Mandatory)][object]$Config)
+    $base = Join-Path $Config.paths.toolRoot $Server.name
+    return (Join-Path $base $Server.source.pin)
+}
+
+function Get-NativeCliLaunchCommand {
+    <#
+    .SYNOPSIS
+        Builds the Kuna wrapper's launch command (Kuna spec section 5.3).
+    .DESCRIPTION
+        Shared by the installer, the manifest replay and the live probe, so all
+        three run exactly the command the clients will run. Configuration travels
+        as arguments; KUNA_SPECS is also set because kuna.exe reads it.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .EXAMPLE
+        Get-NativeCliLaunchCommand -Server $s -Config $cfg
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server, [Parameter(Mandatory)][object]$Config)
+    $root = Get-NativeCliRoot -Server $Server -Config $Config
+    $specs = Join-Path $root 'specs'
+    $venv = Get-ServerVenvPath -Config $Config -Name $Server.name
+    $a = @('-m', 'kuna_mcp', '--kuna', (Join-Path $root 'kuna.exe'), '--specs', $specs,
+        '--expect-version', ($Server.source.pin -replace '^v', ''))
+    foreach ($r in @($Server.allowRoots)) { $a += @('--allow-root', $r) }
+    foreach ($f in @($Server.allowFiles)) { $a += @('--allow-file', $f) }
+    $a += @('--cases-root', (Join-Path $Config.paths.agentRoot 'cases'),
+        '--jobs', "$($Server.jobs)", '--timeout', "$($Server.callTimeoutSeconds)",
+        '--max-bytes', "$($Server.maxResponseBytes)")
+    return [PSCustomObject]@{
+        Executable = Get-VenvPython -VenvPath $venv
+        Arguments  = $a
+        Env        = @{ KUNA_SPECS = $specs }
+    }
+}
+
+function Get-StdioLaunchCommand {
+    <#
+    .SYNOPSIS
+        Returns a stdio server's launch command, dispatching on its kind.
+    .DESCRIPTION
+        The one place verification, the manifest replay and the catalog refresh
+        learn how to start a stdio server. Returns $null for a non-stdio kind, or
+        for mcp-windbg when no inventory is available to locate cdb.exe.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .PARAMETER Inventory
+        The host inventory. May be $null.
+    .EXAMPLE
+        Get-StdioLaunchCommand -Server $s -Config $cfg -Inventory $inv
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Config,
+        [AllowNull()][object]$Inventory = $null
+    )
+    switch ($Server.kind) {
+        'venv-stdio' {
+            if (-not $Inventory) { return $null }
+            return Get-WindbgLaunchCommand -Config $Config -Inventory $Inventory
+        }
+        'native-cli-stdio' { return Get-NativeCliLaunchCommand -Server $Server -Config $Config }
+        default { return $null }
+    }
+}
+
+function Test-NativeCliVersion {
+    <#
+    .SYNOPSIS
+        True when the expanded kuna.exe reports the pinned version.
+    .DESCRIPTION
+        The expansion's idempotency check, and the guard against a pin edited
+        without a re-install. kuna --version prints exactly 'kuna 1.808'.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Root
+        The pinned release directory.
+    .EXAMPLE
+        Test-NativeCliVersion -Server $s -Root 'C:\re\kuna\v1.808'
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server, [Parameter(Mandatory)][string]$Root)
+    $exe = Join-Path $Root 'kuna.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { return $false }
+    try {
+        $out = Invoke-CommandLine -FilePath $exe -Arguments @('--version')
+    } catch {
+        return $false
+    }
+    return ((@($out) -join '').Trim() -eq "kuna $($Server.source.pin -replace '^v', '')")
+}
+
+function Get-InboxTarPath {
+    <#
+    .SYNOPSIS
+        Returns the in-box bsdtar, never whatever tar.exe is first on PATH.
+    .DESCRIPTION
+        Git for Windows puts GNU tar on PATH, and GNU tar reads 'C:' in 'C:\...'
+        as a remote host name, so the archive silently fails to expand. Measured
+        on this lab host (Kuna spec section 3.6).
+    .EXAMPLE
+        Get-InboxTarPath
+    #>
+    [CmdletBinding()]
+    param()
+    return (Join-Path $env:SystemRoot 'System32\tar.exe')
+}
+
+function Expand-NativeCliRelease {
+    <#
+    .SYNOPSIS
+        Expands verified release archives into the pinned root, all or nothing.
+    .DESCRIPTION
+        Everything lands in '<Root>.partial' first and is renamed into place only
+        after every archive expanded, so a half-expanded tree never looks
+        installed. A zip with one top-level directory is flattened into the root;
+        a .tar.gz is expanded with the in-box tar. Any failure removes the
+        staging directory and rethrows.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Assets
+        Asset file name to verified path, from Get-VerifiedRelease.
+    .PARAMETER Root
+        The pinned release directory to create.
+    .EXAMPLE
+        Expand-NativeCliRelease -Server $s -Assets $assets -Root 'C:\re\kuna\v1.808'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][hashtable]$Assets,
+        [Parameter(Mandatory)][string]$Root
+    )
+    $stage = "$Root.partial"
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    $null = New-Item -ItemType Directory -Path $stage -Force
+    try {
+        foreach ($name in $Assets.Keys) {
+            Expand-NativeCliAsset -Name $name -Path $Assets[$name] -Destination $stage
+        }
+    } catch {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
+    if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
+    Rename-Item -LiteralPath $stage -NewName (Split-Path -Leaf $Root)
+    Write-ReAgentLog -Level INFO -Message "Expanded $($Server.name) $($Server.source.pin) to '$Root'."
+    return $Root
+}
+
+function Expand-NativeCliAsset {
+    <#
+    .SYNOPSIS
+        Expands one release archive into a staging directory.
+    .PARAMETER Name
+        The asset file name; its extension selects the method.
+    .PARAMETER Path
+        The verified archive.
+    .PARAMETER Destination
+        The staging directory.
+    .EXAMPLE
+        Expand-NativeCliAsset -Name 'kuna-v1.808-specs.tar.gz' -Path $p -Destination $stage
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Destination
+    )
+    if ($Name -like '*.zip') {
+        $tmp = Join-Path $Destination '_zip'
+        Expand-Archive -LiteralPath $Path -DestinationPath $tmp -Force
+        $top = @(Get-ChildItem -LiteralPath $tmp -Directory)
+        if ($top.Count -ne 1) { throw "Expected one top-level directory in '$Name'." }
+        Get-ChildItem -LiteralPath $top[0].FullName | Move-Item -Destination $Destination -Force
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+    } elseif ($Name -like '*.tar.gz') {
+        $null = Invoke-CommandLine -FilePath (Get-InboxTarPath) `
+            -Arguments @('-xzf', $Path, '-C', $Destination)
+    } else {
+        throw "Do not know how to expand asset '$Name'."
+    }
+}
+
+function Get-WrapperVenvState {
+    <#
+    .SYNOPSIS
+        Reports whether a wrapper venv already holds this repo's wrapper and lock.
+    .DESCRIPTION
+        Current means the installed wrapper version equals pyproject.toml's and
+        the lock file's hash equals the marker written by the last install. Either
+        changing forces a reinstall; neither changing makes a re-run a no-op.
+    .PARAMETER Server
+        The server's config entry (wrapper.path, wrapper.lock).
+    .PARAMETER Config
+        The parsed configuration object.
+    .PARAMETER RepoRoot
+        The repository root the wrapper paths are relative to.
+    .EXAMPLE
+        Get-WrapperVenvState -Server $s -Config $cfg -RepoRoot $repo
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Config,
+        [Parameter(Mandatory)][string]$RepoRoot
+    )
+    $venv = Get-ServerVenvPath -Config $Config -Name $Server.name
+    $lock = Join-Path $RepoRoot $Server.wrapper.lock
+    $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLowerInvariant()
+    $pyproject = Join-Path (Join-Path $RepoRoot $Server.wrapper.path) 'pyproject.toml'
+    $line = Get-Content -LiteralPath $pyproject |
+        Where-Object { $_ -match '^version\s*=\s*"([^"]+)"' } | Select-Object -First 1
+    $want = ([regex]::Match("$line", '"([^"]+)"')).Groups[1].Value
+    $have = Get-VenvPackageVersion -VenvPath $venv -Package (Split-Path -Leaf $Server.wrapper.path)
+    $marker = Join-Path $venv '.wrapper-lock.sha256'
+    $markerOk = (Test-Path -LiteralPath $marker) -and
+        ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $lockHash)
+    return @{
+        Current = ($have -eq $want -and $markerOk); Version = $want; LockHash = $lockHash
+        Venv = $venv; Lock = $lock; Marker = $marker
+    }
+}
+
+function Invoke-WrapperVenvInstall {
+    <#
+    .SYNOPSIS
+        Installs a wrapper's hash-locked dependencies, then the wrapper itself.
+    .DESCRIPTION
+        Dependencies install with --require-hashes from the checked-in lock; the
+        wrapper installs non-editable with --no-deps, so the venv does not depend
+        on the repo checkout at run time. The lock-hash marker is written last,
+        only after both installs succeeded.
+    .PARAMETER State
+        From Get-WrapperVenvState.
+    .PARAMETER UvPath
+        Path to uv.exe.
+    .PARAMETER PackagePath
+        The wrapper package directory.
+    .EXAMPLE
+        Invoke-WrapperVenvInstall -State $st -UvPath $uv -PackagePath $pkg
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][hashtable]$State,
+        [Parameter(Mandatory)][string]$UvPath,
+        [Parameter(Mandatory)][string]$PackagePath
+    )
+    $py = Get-VenvPython -VenvPath $State.Venv
+    if (-not (Test-Path -LiteralPath $py)) {
+        $null = Invoke-CommandLine -FilePath $UvPath -Arguments @(
+            'venv', '--python', '3.13', $State.Venv)
+    }
+    Write-ReAgentLog -Level INFO -Message "Installing locked wrapper dependencies into '$($State.Venv)'."
+    $null = Invoke-CommandLine -FilePath $UvPath -Arguments @(
+        'pip', 'install', '--python', $py, '--require-hashes', '-r', $State.Lock)
+    $null = Invoke-CommandLine -FilePath $UvPath -Arguments @(
+        'pip', 'install', '--python', $py, '--no-deps', '--reinstall', $PackagePath)
+    $null = Write-FileIfChanged -Path $State.Marker -Text $State.LockHash
+}
+
+function Get-CachedSelfTest {
+    <#
+    .SYNOPSIS
+        Returns a recorded export self-test pass for this pin and jobs value, or $null.
+    .PARAMETER Root
+        The pinned release directory, where the result is recorded.
+    .PARAMETER Jobs
+        The jobs value the self-test ran with.
+    .EXAMPLE
+        Get-CachedSelfTest -Root 'C:\re\kuna\v1.808' -Jobs 'auto'
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Jobs)
+    $f = Join-Path $Root "selftest-$Jobs.json"
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    $o = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+    return @{ Jobs = $o.Jobs; Functions = $o.Functions; Failed = $o.Failed; Seconds = $o.Seconds }
+}
+
+function Invoke-NativeCliExport {
+    <#
+    .SYNOPSIS
+        Runs one streaming whole-binary export directly through kuna.exe.
+    .DESCRIPTION
+        Bypasses the wrapper on purpose: this checks the engine and its worker
+        pool on this host, which upstream CI never runs on Windows. Passing means
+        exit 0, no .streaming left behind, a non-empty index.jsonl, and no index
+        record carrying an error.
+    .PARAMETER Root
+        The pinned release directory.
+    .PARAMETER Jobs
+        'auto' or a positive integer.
+    .PARAMETER Binary
+        The binary to export.
+    .PARAMETER OutDir
+        The export directory; replaced if present.
+    .OUTPUTS
+        [hashtable] Ok, Functions, Failed, Seconds, Detail.
+    .EXAMPLE
+        Invoke-NativeCliExport -Root $r -Jobs 'auto' -Binary $bin -OutDir $out
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Jobs,
+        [Parameter(Mandatory)][string]$Binary,
+        [Parameter(Mandatory)][string]$OutDir
+    )
+    if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $Root 'kuna.exe'
+    $psi.Arguments = "decompile-project `"$Binary`" --stream --jobs $Jobs -o `"$OutDir`""
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.EnvironmentVariables['KUNA_SPECS'] = Join-Path $Root 'specs'
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $p = [Diagnostics.Process]::Start($psi)
+    if (-not $p.WaitForExit(300000)) {
+        $null = & taskkill.exe /T /F /PID $p.Id
+        return @{ Ok = $false; Detail = 'the export exceeded 300 s' }
+    }
+    $rows = @(Get-ExportIndexRow -OutDir $OutDir)
+    $failed = @($rows | Where-Object { $_.error }).Count
+    $ok = ($p.ExitCode -eq 0) -and ($rows.Count -gt 0) -and ($failed -eq 0) -and
+        -not (Test-Path -LiteralPath (Join-Path $OutDir '.streaming'))
+    return @{
+        Ok = $ok; Functions = $rows.Count; Failed = $failed
+        Seconds = [math]::Round($sw.Elapsed.TotalSeconds, 2)
+        Detail = "exit $($p.ExitCode), $($rows.Count) functions, $failed failed"
+    }
+}
+
+function Get-ExportIndexRow {
+    <#
+    .SYNOPSIS
+        Reads an export's index.jsonl records; none when it does not exist.
+    .PARAMETER OutDir
+        The export directory.
+    .EXAMPLE
+        Get-ExportIndexRow -OutDir 'C:\re\scratch\kuna-selftest'
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$OutDir)
+    $index = Join-Path $OutDir 'index.jsonl'
+    if (-not (Test-Path -LiteralPath $index)) { return @() }
+    return @(Get-Content -LiteralPath $index | Where-Object { $_ } |
+            ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+function Test-NativeCliExport {
+    <#
+    .SYNOPSIS
+        Runs the install-time export self-test (Kuna spec section 9.2), cached per jobs value.
+    .DESCRIPTION
+        Exports the server's first allowFiles entry (the test binary). If the
+        configured jobs value fails but a single worker passes, the worker pool
+        is broken on this host: the install fails and names the config fix
+        rather than silently downgrading, because a config that says one thing
+        while the installer does another hides the fault.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .PARAMETER Root
+        The pinned release directory.
+    .EXAMPLE
+        Test-NativeCliExport -Server $s -Config $cfg -Root 'C:\re\kuna\v1.808'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Config,
+        [Parameter(Mandatory)][string]$Root
+    )
+    $jobs = "$($Server.jobs)"
+    $cached = Get-CachedSelfTest -Root $Root -Jobs $jobs
+    if ($cached) { return $cached }
+    $binary = @($Server.allowFiles)[0]
+    $out = Join-Path $Config.paths.toolRoot "scratch\$($Server.name)-selftest"
+    $r = Invoke-NativeCliExport -Root $Root -Jobs $jobs -Binary $binary -OutDir $out
+    if ($r.Ok) {
+        $rec = @{ Jobs = $jobs; Functions = $r.Functions; Failed = $r.Failed; Seconds = $r.Seconds }
+        $null = Write-FileIfChanged -Path (Join-Path $Root "selftest-$jobs.json") `
+            -Text ($rec | ConvertTo-Json -Compress)
+        return $rec
+    }
+    if ($jobs -ne '1') {
+        $single = Invoke-NativeCliExport -Root $Root -Jobs '1' -Binary $binary -OutDir $out
+        if ($single.Ok) {
+            throw ("The $($Server.name) export self-test failed with jobs '$jobs' " +
+                "($($r.Detail)) but passed with one worker: the worker pool is broken on " +
+                "this host. Set `"jobs`": 1 in the '$($Server.name)' entry of " +
+                're-agent.config.json and re-run.')
+        }
+    }
+    throw ("The $($Server.name) export self-test failed ($($r.Detail)). Native Windows " +
+        'Kuna does not work on this host; the WSL1 fallback (Kuna spec section 9.3) is a ' +
+        'separate slice.')
+}
+
+function Install-NativeCliStdioServer {
+    <#
+    .SYNOPSIS
+        Installs a pinned native CLI and its stdio MCP wrapper (Kuna spec section 5.3).
+    .DESCRIPTION
+        Verify every release asset, expand them unless the pinned version is
+        already in place, install the wrapper venv unless it is current, run the
+        cached export self-test, and return the launch command. A steady-state
+        re-run downloads, expands, installs and exports nothing.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .PARAMETER Inventory
+        The host inventory, for uv.
+    .EXAMPLE
+        Install-NativeCliStdioServer -Server $s -Config $cfg -Inventory $inv
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Config,
+        [Parameter(Mandatory)][object]$Inventory
+    )
+    if (-not $Inventory.Uv) {
+        return New-ServerResult -Server $Server -Status 'not-installed' -Reason (
+            'uv was not found. The prerequisites phase installs it; re-run.')
+    }
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $root = Get-NativeCliRoot -Server $Server -Config $Config
+    $assets = Get-VerifiedRelease -Server $Server -Config $Config
+    if (-not (Test-NativeCliVersion -Server $Server -Root $root)) {
+        $null = Expand-NativeCliRelease -Server $Server -Assets $assets -Root $root
+        if (-not (Test-NativeCliVersion -Server $Server -Root $root)) {
+            return New-ServerResult -Server $Server -Status 'failed' -Reason (
+                "kuna.exe under '$root' does not report version $($Server.source.pin).")
+        }
+    }
+    $venv = Get-WrapperVenvState -Server $Server -Config $Config -RepoRoot $repoRoot
+    if (-not $venv.Current) {
+        Invoke-WrapperVenvInstall -State $venv -UvPath $Inventory.Uv `
+            -PackagePath (Join-Path $repoRoot $Server.wrapper.path)
+    }
+    $selfTest = Test-NativeCliExport -Server $Server -Config $Config -Root $root
+    return New-ServerResult -Server $Server -Status 'installed' `
+        -Version ($Server.source.pin -replace '^v', '') `
+        -Command (Get-NativeCliLaunchCommand -Server $Server -Config $Config) `
+        -Details @{
+        root = $root; wrapperVersion = $venv.Version; lockSha256 = $venv.LockHash
+        selfTest = $selfTest
+    }
+}
+
 function Install-McpServer {
     <#
     .SYNOPSIS
@@ -1187,6 +1666,10 @@ function Install-McpServer {
             }
             'native-sse' {
                 return Install-NativeSseServer -Server $Server -Config $Config `
+                    -Inventory $Inventory
+            }
+            'native-cli-stdio' {
+                return Install-NativeCliStdioServer -Server $Server -Config $Config `
                     -Inventory $Inventory
             }
             default {
@@ -1849,4 +2332,9 @@ Export-ModuleMember -Function New-ServerResult, Get-VenvPython, Get-VenvPackageV
     Install-GuiPluginHttpServer, Install-PluginInprocServer, Get-VerifiedRelease, `
     Expand-X64dbgPlugin, Invoke-Download, Copy-PluginFile, Get-TreeHash, `
     Get-VerifiedGitHubArchive, Expand-SkillPack, Get-NativeSseLaunchArgument, `
-    Install-NativeSseServer, Install-LibGhidraExtension, Resolve-LibGhidraExtensionZip
+    Install-NativeSseServer, Install-LibGhidraExtension, Resolve-LibGhidraExtensionZip, `
+    Get-NativeCliRoot, Get-NativeCliLaunchCommand, Get-StdioLaunchCommand, `
+    Test-NativeCliVersion, Get-InboxTarPath, Expand-NativeCliRelease, Expand-NativeCliAsset, `
+    Get-WrapperVenvState, Invoke-WrapperVenvInstall, Get-CachedSelfTest, `
+    Invoke-NativeCliExport, Get-ExportIndexRow, Test-NativeCliExport, `
+    Install-NativeCliStdioServer
