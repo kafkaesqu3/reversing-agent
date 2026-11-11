@@ -1,0 +1,14 @@
+usage: kuna xrefs <binary> (--to <name|0xaddr> | --from <name|0xaddr>) [--json] \
+                   [--kind call,jump,data,read,write] [--mode auto|reliable|aggressive|fast] \
+                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+
+--to    everything that references the target (call sites, branches, data references).
+        An import is one callable under two addresses -- a forwarding veneer and the
+        IAT/GOT slot it jumps through -- and both answer the same; target.aliases
+        names the other one. A name also answers over the export's own PLT stub
+        when the library calls it through one.
+--from  everything the target references (its callees and the data it touches)
+
+--json emits {binary,target:{name,address,address_hex,aliases},direction,count,
+xrefs:[{address,address_hex,kind,from_function,to_function,instruction,..}]};
+without it, one tab-separated row each.

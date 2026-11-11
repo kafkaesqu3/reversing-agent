@@ -1,0 +1,26 @@
+usage: kuna crypto <binary> [--json] [--algorithm SUBSTR] [--section NAME] [--no-xrefs] \
+                    [--mode auto|reliable|aggressive|fast] [--option N V].. \
+                    [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+
+Lists well-known crypto constants in the image's mapped sections, each with
+the functions that use it:
+  tables     AES S-box / inverse S-box / Te0-3 / Td0-3 / rcon, DES S1 / IP / PC-1,
+             MD5 T, SHA-1 IV, SHA-224/256/384/512 IV and K (SHA-256/512 IV are
+             also the BLAKE2s/2b IV), CRC-32 / CRC-32C tables, Blowfish P-array and
+             S-box heads, ChaCha/Salsa20 "expand 32-byte k" / "expand 16-byte k";
+             matched as bytes, bytes widened to u32, and u32/u64 words in either
+             byte order
+  immediates TEA/XTEA delta 0x9E3779B9 (and 0x61C88647, 0xC6EF3720), RC5/RC6 P32,
+             CRC-32/CRC-32C polynomials, SHA-1 K0-K3, MD5/SHA-1/SHA-2 first IV
+             words, ChaCha "expa"; read in executable sections only
+  alphabets  Base64 alphabets: 64 distinct printable characters (optionally
+             followed by '='), labelled standard, URL-safe or custom
+
+A table row names every function that references any byte of it; an
+immediate row names the function its instruction lies in.
+--algorithm keeps rows whose algorithm contains SUBSTR (case-insensitive).
+--no-xrefs skips the reference walk (xrefs_count 0, no functions).
+
+--json emits {binary,algorithm,section,scanned,xrefs,count,constants:[{address,
+address_hex,algorithm,name,kind,layout,byte_length,section,text,xrefs_count,
+functions}]}; without it, one tab-separated row each.

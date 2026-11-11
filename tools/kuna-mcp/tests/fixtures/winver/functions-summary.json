@@ -1,0 +1,150 @@
+{
+  "binary": "C:\\Windows\\System32\\winver.exe",
+  "count": 69,
+  "total": 69,
+  "error": null,
+  "warnings": [],
+  "summary": {
+    "entry": {
+      "name": "sub_1400013c0",
+      "address": 5368714176,
+      "address_hex": "0x1400013c0"
+    },
+    "main": null,
+    "reachable_from_entry": 44,
+    "no_callers": 25,
+    "code_bytes": 7456,
+    "size_buckets": [
+      {
+        "bucket": "0",
+        "min_size": 0,
+        "max_size": 0,
+        "count": 37
+      },
+      {
+        "bucket": "1-15",
+        "min_size": 1,
+        "max_size": 15,
+        "count": 4
+      },
+      {
+        "bucket": "16-63",
+        "min_size": 16,
+        "max_size": 63,
+        "count": 13
+      },
+      {
+        "bucket": "64-255",
+        "min_size": 64,
+        "max_size": 255,
+        "count": 11
+      },
+      {
+        "bucket": "256-1023",
+        "min_size": 256,
+        "max_size": 1023,
+        "count": 3
+      },
+      {
+        "bucket": "1024-4095",
+        "min_size": 1024,
+        "max_size": 4095,
+        "count": 1
+      },
+      {
+        "bucket": "4096+",
+        "min_size": 4096,
+        "max_size": null,
+        "count": 0
+      }
+    ],
+    "largest": [
+      {
+        "name": "sub_140002010",
+        "address": 5368717328,
+        "address_hex": "0x140002010",
+        "aliases": [],
+        "object_location": null,
+        "size": 4080
+      },
+      {
+        "name": "sub_140001140",
+        "address": 5368713536,
+        "address_hex": "0x140001140",
+        "aliases": [],
+        "object_location": null,
+        "size": 640
+      },
+      {
+        "name": "sub_140001750",
+        "address": 5368715088,
+        "address_hex": "0x140001750",
+        "aliases": [],
+        "object_location": null,
+        "size": 432
+      },
+      {
+        "name": "sub_1400019fc",
+        "address": 5368715772,
+        "address_hex": "0x1400019fc",
+        "aliases": [],
+        "object_location": null,
+        "size": 416
+      },
+      {
+        "name": "sub_140001918",
+        "address": 5368715544,
+        "address_hex": "0x140001918",
+        "aliases": [],
+        "object_location": null,
+        "size": 228
+      },
+      {
+        "name": "sub_140001010",
+        "address": 5368713232,
+        "address_hex": "0x140001010",
+        "aliases": [],
+        "object_location": null,
+        "size": 224
+      },
+      {
+        "name": "sub_140001604",
+        "address": 5368714756,
+        "address_hex": "0x140001604",
+        "aliases": [],
+        "object_location": null,
+        "size": 223
+      },
+      {
+        "name": "sub_140001bc0",
+        "address": 5368716224,
+        "address_hex": "0x140001bc0",
+        "aliases": [],
+        "object_location": null,
+        "size": 128
+      },
+      {
+        "name": "sub_140001570",
+        "address": 5368714608,
+        "address_hex": "0x140001570",
+        "aliases": [],
+        "object_location": null,
+        "size": 96
+      },
+      {
+        "name": "sub_14000145c",
+        "address": 5368714332,
+        "address_hex": "0x14000145c",
+        "aliases": [],
+        "object_location": null,
+        "size": 92
+      }
+    ],
+    "runtime": [],
+    "limits": {
+      "maxinstruction": 100000,
+      "jumptablemax": 1024,
+      "over": []
+    }
+  }
+}

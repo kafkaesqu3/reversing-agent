@@ -1,0 +1,28 @@
+usage: kuna disassemble|read <binary> <name|0xaddr|0xstart-0xend> [--addr] \
+                     [--as code|data|auto] [--count N] [--bytes N] [--follow] [--json] \
+                     [--mode auto|reliable|aggressive|fast] \
+                     [--define-function S[-E][=N]|@FILE].. \
+                     [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+
+The target is a function name, an address (--addr for a bare hex one), or an
+explicit range (0x1000-0x1040 / 0x1000..0x1040) for bytes no function owns.
+A named function lists its whole extent; a raw address lists 64 bytes unless
+--count / --bytes / a range says otherwise.
+
+--as picks the view. `code` decodes instructions, `data` prints a hexdump,
+and `auto` (the default for `disassemble`) reads bytes when the address is
+in a non-executable data section. `kuna read` is the same command with
+`--as data` as its default.
+
+--define-function <start[-end][=name] | @file> (repeatable) declares a
+boundary first, so a name the image never carried becomes a valid target.
+
+--follow decodes from every address the range's own branches name, not just
+from its start, so a jump over a decoy byte cannot pull the rest of the
+listing out of phase. Bytes no flow reaches are still listed in between.
+Without it, such an address is reported in notes rather than decoded.
+
+--json emits {binary,kind,target,start,end,count,bytes,truncated,notes} plus
+instructions:[{address,address_hex,size,bytes,mnemonic,operands,text}] in the
+code view, or hex + rows:[{address,address_hex,size,bytes,ascii}] in the data
+view; without it, a header line and one row per instruction or 16 bytes.

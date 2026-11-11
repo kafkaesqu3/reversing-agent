@@ -1,0 +1,12 @@
+usage: kuna unpack <binary> [-o OUT] [--json]
+       kuna unpack <binary> --raw-lzma START:END [--lzma-props pb,lp,lc] \
+                                    [--raw-offsets] [--raw-max-size N] [-o OUT] [--json]
+
+  --raw-lzma START:END   decode that range as one raw LZMA1 stream instead of
+                         searching for a UPX PackHeader; END is exclusive and
+                         START+LENGTH is accepted too. Endpoints are virtual
+                         addresses, read in hex.
+  --lzma-props P         the stream carries no two-byte UPX parameter prefix:
+                         take it as pb,lp,lc (or as those two bytes, in hex).
+  --raw-offsets          the range endpoints are file offsets, not addresses.
+  --raw-max-size N       cap a length-less decode at N bytes (default 512 MiB).

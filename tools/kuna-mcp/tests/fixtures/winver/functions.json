@@ -1,0 +1,570 @@
+{
+  "binary": "C:\\Windows\\System32\\winver.exe",
+  "count": 69,
+  "total": 69,
+  "error": null,
+  "functions": [
+    {
+      "name": "sub_140001010",
+      "address": 5368713232,
+      "address_hex": "0x140001010",
+      "aliases": [],
+      "object_location": null,
+      "size": 224
+    },
+    {
+      "name": "sub_1400010f0",
+      "address": 5368713456,
+      "address_hex": "0x1400010f0",
+      "aliases": [],
+      "object_location": null,
+      "size": 80
+    },
+    {
+      "name": "sub_140001140",
+      "address": 5368713536,
+      "address_hex": "0x140001140",
+      "aliases": [],
+      "object_location": null,
+      "size": 640
+    },
+    {
+      "name": "sub_1400013c0",
+      "address": 5368714176,
+      "address_hex": "0x1400013c0",
+      "aliases": [],
+      "object_location": null,
+      "size": 48
+    },
+    {
+      "name": "sub_1400013f0",
+      "address": 5368714224,
+      "address_hex": "0x1400013f0",
+      "aliases": [],
+      "object_location": null,
+      "size": 64
+    },
+    {
+      "name": "sub_140001430",
+      "address": 5368714288,
+      "address_hex": "0x140001430",
+      "aliases": [],
+      "object_location": null,
+      "size": 30
+    },
+    {
+      "name": "_XcptFilter",
+      "address": 5368714318,
+      "address_hex": "0x14000144e",
+      "aliases": [
+        "sub_14000144e"
+      ],
+      "object_location": null,
+      "size": 14
+    },
+    {
+      "name": "sub_14000145c",
+      "address": 5368714332,
+      "address_hex": "0x14000145c",
+      "aliases": [],
+      "object_location": null,
+      "size": 92
+    },
+    {
+      "name": "sub_1400014b8",
+      "address": 5368714424,
+      "address_hex": "0x1400014b8",
+      "aliases": [],
+      "object_location": null,
+      "size": 76
+    },
+    {
+      "name": "_amsg_exit",
+      "address": 5368714500,
+      "address_hex": "0x140001504",
+      "aliases": [
+        "sub_140001504"
+      ],
+      "object_location": null,
+      "size": 12
+    },
+    {
+      "name": "sub_140001510",
+      "address": 5368714512,
+      "address_hex": "0x140001510",
+      "aliases": [],
+      "object_location": null,
+      "size": 16
+    },
+    {
+      "name": "sub_140001520",
+      "address": 5368714528,
+      "address_hex": "0x140001520",
+      "aliases": [],
+      "object_location": null,
+      "size": 80
+    },
+    {
+      "name": "sub_140001570",
+      "address": 5368714608,
+      "address_hex": "0x140001570",
+      "aliases": [],
+      "object_location": null,
+      "size": 96
+    },
+    {
+      "name": "sub_1400015d0",
+      "address": 5368714704,
+      "address_hex": "0x1400015d0",
+      "aliases": [],
+      "object_location": null,
+      "size": 52
+    },
+    {
+      "name": "sub_140001604",
+      "address": 5368714756,
+      "address_hex": "0x140001604",
+      "aliases": [],
+      "object_location": null,
+      "size": 223
+    },
+    {
+      "name": "_initterm",
+      "address": 5368714979,
+      "address_hex": "0x1400016e3",
+      "aliases": [
+        "sub_1400016e3"
+      ],
+      "object_location": null,
+      "size": 12
+    },
+    {
+      "name": "__C_specific_handler",
+      "address": 5368714991,
+      "address_hex": "0x1400016ef",
+      "aliases": [
+        "sub_1400016ef"
+      ],
+      "object_location": null,
+      "size": 23
+    },
+    {
+      "name": "memset",
+      "address": 5368715014,
+      "address_hex": "0x140001706",
+      "aliases": [
+        "sub_140001706"
+      ],
+      "object_location": null,
+      "size": 14
+    },
+    {
+      "name": "sub_140001714",
+      "address": 5368715028,
+      "address_hex": "0x140001714",
+      "aliases": [],
+      "object_location": null,
+      "size": 60
+    },
+    {
+      "name": "sub_140001750",
+      "address": 5368715088,
+      "address_hex": "0x140001750",
+      "aliases": [],
+      "object_location": null,
+      "size": 432
+    },
+    {
+      "name": "sub_140001900",
+      "address": 5368715520,
+      "address_hex": "0x140001900",
+      "aliases": [],
+      "object_location": null,
+      "size": 24
+    },
+    {
+      "name": "sub_140001918",
+      "address": 5368715544,
+      "address_hex": "0x140001918",
+      "aliases": [],
+      "object_location": null,
+      "size": 228
+    },
+    {
+      "name": "sub_1400019fc",
+      "address": 5368715772,
+      "address_hex": "0x1400019fc",
+      "aliases": [],
+      "object_location": null,
+      "size": 416
+    },
+    {
+      "name": "sub_140001b9c",
+      "address": 5368716188,
+      "address_hex": "0x140001b9c",
+      "aliases": [],
+      "object_location": null,
+      "size": 36
+    },
+    {
+      "name": "sub_140001bc0",
+      "address": 5368716224,
+      "address_hex": "0x140001bc0",
+      "aliases": [],
+      "object_location": null,
+      "size": 128
+    },
+    {
+      "name": "sub_140001c40",
+      "address": 5368716352,
+      "address_hex": "0x140001c40",
+      "aliases": [],
+      "object_location": null,
+      "size": 64
+    },
+    {
+      "name": "sub_140001c80",
+      "address": 5368716416,
+      "address_hex": "0x140001c80",
+      "aliases": [],
+      "object_location": null,
+      "size": 48
+    },
+    {
+      "name": "sub_140001cb0",
+      "address": 5368716464,
+      "address_hex": "0x140001cb0",
+      "aliases": [],
+      "object_location": null,
+      "size": 48
+    },
+    {
+      "name": "sub_140001ce0",
+      "address": 5368716512,
+      "address_hex": "0x140001ce0",
+      "aliases": [],
+      "object_location": null,
+      "size": 16
+    },
+    {
+      "name": "sub_140001cf0",
+      "address": 5368716528,
+      "address_hex": "0x140001cf0",
+      "aliases": [],
+      "object_location": null,
+      "size": 48
+    },
+    {
+      "name": "sub_140001d20",
+      "address": 5368716576,
+      "address_hex": "0x140001d20",
+      "aliases": [],
+      "object_location": null,
+      "size": 32
+    },
+    {
+      "name": "sub_140002010",
+      "address": 5368717328,
+      "address_hex": "0x140002010",
+      "aliases": [],
+      "object_location": null,
+      "size": 4080
+    },
+    {
+      "name": "HeapSetInformation",
+      "address": 5368721744,
+      "address_hex": "0x140003150",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "FileTimeToLocalFileTime",
+      "address": 5368721752,
+      "address_hex": "0x140003158",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetTimeFormatW",
+      "address": 5368721760,
+      "address_hex": "0x140003160",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetModuleHandleW",
+      "address": 5368721768,
+      "address_hex": "0x140003168",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetDateFormatW",
+      "address": 5368721776,
+      "address_hex": "0x140003170",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "FileTimeToSystemTime",
+      "address": 5368721784,
+      "address_hex": "0x140003178",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "ShellAboutW",
+      "address": 5368721800,
+      "address_hex": "0x140003188",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "LoadStringW",
+      "address": 5368721816,
+      "address_hex": "0x140003198",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "SetUnhandledExceptionFilter",
+      "address": 5368721832,
+      "address_hex": "0x1400031a8",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "UnhandledExceptionFilter",
+      "address": 5368721840,
+      "address_hex": "0x1400031b0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetCurrentProcess",
+      "address": 5368721856,
+      "address_hex": "0x1400031c0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "TerminateProcess",
+      "address": 5368721864,
+      "address_hex": "0x1400031c8",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetCurrentProcessId",
+      "address": 5368721872,
+      "address_hex": "0x1400031d0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetStartupInfoW",
+      "address": 5368721880,
+      "address_hex": "0x1400031d8",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetCurrentThreadId",
+      "address": 5368721888,
+      "address_hex": "0x1400031e0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "QueryPerformanceCounter",
+      "address": 5368721904,
+      "address_hex": "0x1400031f0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "RtlLookupFunctionEntry",
+      "address": 5368721920,
+      "address_hex": "0x140003200",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "RtlVirtualUnwind",
+      "address": 5368721928,
+      "address_hex": "0x140003208",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "RtlCaptureContext",
+      "address": 5368721936,
+      "address_hex": "0x140003210",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "Sleep",
+      "address": 5368721952,
+      "address_hex": "0x140003220",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetTickCount",
+      "address": 5368721968,
+      "address_hex": "0x140003230",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "GetSystemTimeAsFileTime",
+      "address": 5368721976,
+      "address_hex": "0x140003238",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_commode",
+      "address": 5368721992,
+      "address_hex": "0x140003248",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_fmode",
+      "address": 5368722000,
+      "address_hex": "0x140003250",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_wcmdln",
+      "address": 5368722008,
+      "address_hex": "0x140003258",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "memset",
+      "address": 5368722016,
+      "address_hex": "0x140003260",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_XcptFilter",
+      "address": 5368722024,
+      "address_hex": "0x140003268",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "terminate",
+      "address": 5368722032,
+      "address_hex": "0x140003270",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_initterm",
+      "address": 5368722040,
+      "address_hex": "0x140003278",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "__setusermatherr",
+      "address": 5368722048,
+      "address_hex": "0x140003280",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_cexit",
+      "address": 5368722056,
+      "address_hex": "0x140003288",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_exit",
+      "address": 5368722064,
+      "address_hex": "0x140003290",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "exit",
+      "address": 5368722072,
+      "address_hex": "0x140003298",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "__set_app_type",
+      "address": 5368722080,
+      "address_hex": "0x1400032a0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "__wgetmainargs",
+      "address": 5368722088,
+      "address_hex": "0x1400032a8",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "_amsg_exit",
+      "address": 5368722096,
+      "address_hex": "0x1400032b0",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    },
+    {
+      "name": "__C_specific_handler",
+      "address": 5368722104,
+      "address_hex": "0x1400032b8",
+      "aliases": [],
+      "object_location": null,
+      "size": 0
+    }
+  ]
+}

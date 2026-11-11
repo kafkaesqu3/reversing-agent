@@ -1,0 +1,53 @@
+{
+  "binary": "C:\\Windows\\System32\\winver.exe",
+  "target": {
+    "name": "sub_140002010",
+    "address": 5368717328,
+    "address_hex": "0x140002010",
+    "aliases": []
+  },
+  "direction": "to",
+  "count": 2,
+  "xrefs": [
+    {
+      "address": 5368713749,
+      "address_hex": "0x140001215",
+      "kind": "call",
+      "from_address": 5368713749,
+      "from_address_hex": "0x140001215",
+      "to_address": 5368717328,
+      "to_address_hex": "0x140002010",
+      "from_function": {
+        "name": "sub_140001140",
+        "address": 5368713536,
+        "address_hex": "0x140001140"
+      },
+      "to_function": {
+        "name": "sub_140002010",
+        "address": 5368717328,
+        "address_hex": "0x140002010"
+      },
+      "instruction": "CALL 0x140002010"
+    },
+    {
+      "address": 5368713888,
+      "address_hex": "0x1400012a0",
+      "kind": "call",
+      "from_address": 5368713888,
+      "from_address_hex": "0x1400012a0",
+      "to_address": 5368717328,
+      "to_address_hex": "0x140002010",
+      "from_function": {
+        "name": "sub_140001140",
+        "address": 5368713536,
+        "address_hex": "0x140001140"
+      },
+      "to_function": {
+        "name": "sub_140002010",
+        "address": 5368717328,
+        "address_hex": "0x140002010"
+      },
+      "instruction": "CALL 0x140002010"
+    }
+  ]
+}

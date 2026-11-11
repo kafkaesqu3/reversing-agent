@@ -1,0 +1,16 @@
+usage: kuna catalog [--json|--markdown|--check] [--option NAME] \
+                    [--tier transform|analysis|core] [--sleighpath D]
+
+List the settable phase-model assertions -- the decisions `--option NAME VALUE`
+flips on every decompiling surface.  Each row carries its phase, tier, values,
+default, the symptoms it addresses and when to flip it.
+
+--json is the machine-readable form an agent selects options from.
+--markdown regenerates docs/options.md (tier-grouped, symptom-indexed).
+--check cross-checks the catalog against the engine's registered option
+names and exits nonzero on drift; this is the CI gate.
+--option NAME reports one row; --tier keeps one tier.
+
+Upstream OptionDatabase names (maxinstruction, errortoomanyinstructions, ..)
+are reachable through --option but are NOT catalog rows, so they do not
+appear here.  Mode presets are `kuna modes`.

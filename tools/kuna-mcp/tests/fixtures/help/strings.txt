@@ -1,0 +1,29 @@
+usage: kuna strings <binary> [--json] [--min-length N] [--filter REGEX] \
+                     [--encoding ascii|utf8|utf16|all] [--termination nul|any] \
+                     [--section NAME] [--no-xrefs] \
+                     [--mode auto|reliable|aggressive|fast] [--option N V].. \
+                     [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+
+Lists the text the analyzer tier's own matcher finds, each with the
+functions that reference it.  Defaults: ascii, minimum length 5,
+termination any.
+
+--encoding utf16 reads 2-byte little-endian units; a wide Windows literal
+is a one-character string at 1-byte width.
+--encoding utf8 decodes multi-byte sequences at the 1-byte width, so a
+literal opening with a non-ASCII character keeps its true start address
+(and therefore its references) instead of being reported from the byte
+after its last sequence.  `all` uses it in place of the ascii reading;
+a row with no multi-byte content is still reported as ascii.
+--termination nul takes only NUL-ended runs -- exactly the char[N]
+literals the engine marks up.  The default `any` also reports a run
+closed by any other byte, which is what recovers a length-prefixed name
+table; every row carries nul_terminated so the two stay distinguishable.
+--filter takes a POSIX-flavored regex (literals . * + ? | () [] {n,m}
+^ $ \\d \\w \\s and their negations, plus a leading (?i)), matched anywhere
+in the text.
+--no-xrefs skips the reference walk (xrefs_count 0, no functions).
+
+--json emits {binary,encoding,min_length,termination,count,strings:[{address,
+address_hex,text,length,byte_length,nul_terminated,encoding,section,xrefs_count,
+functions}]}; without it, one tab-separated row each.

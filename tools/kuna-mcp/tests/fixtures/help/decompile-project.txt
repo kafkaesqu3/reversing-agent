@@ -1,0 +1,34 @@
+usage: kuna decompile-project <binary> [-o|--output DIR] [--functions a,b,..] \
+                    [--addr 0xVMA].. [--max-fn-seconds N] [--mode auto|reliable|aggressive|fast] \
+                    [--jobs N|auto] [--jobs-chunk N] [--jobs-full-load] [--stream] \
+                    [--define-function S[-E][=N]|@FILE].. \
+                    [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+                    [--raw-image --target T --base VMA (--entry|--addr VMA)..]
+
+Decompile a whole binary in one in-process load and write a project folder
+(default `<binary-filename>.kuna/` next to the binary; -o DIR overrides):
+  <name>.c    every selected executable function (#include "<name>.h")
+  <name>.h    recompile prelude + type definitions + globals named by
+              address + prototypes
+  <name>.asm  labeled disassembly (function labels, stack-var comments,
+              dat_<hex> data labels with raw bytes)
+  README.md   binary metadata (size, arch, entry, sections, counts)
+Unfiltered fast exports default to 10 seconds per function; other runs
+default to 120. --max-fn-seconds overrides that policy (0 disables).
+--jobs N spreads the per-function decompile over N worker processes
+(auto = this machine's parallelism, capped at 16; 1, the default, is
+serial). Without --stream the artifacts are identical to a --jobs 1 run
+with --option protoorder off on both, synthesized struct_N names and the
+.h included: a worker cannot see another worker's callees, so the pool
+does not type call arguments callee-first the way a serial export does,
+nor declare a global or table an array (option elemptr)
+(with --stream, workers run with structsynth off). Progress goes to
+stderr, and peak memory is roughly N times one worker's RSS.
+--stream writes the folder as the run goes instead of at the end: the entry
+point and what it calls are written first, index.jsonl announces each
+finished function and .streaming reports progress until the export
+completes. The .c is then in decompile order. Not available with --assert.
+Individual function failures are recorded in the artifacts. A mixed run
+exits 0; a selected set that produced no body exits 1 only after all
+artifacts are complete. Load errors / an empty target set / I/O errors
+also exit nonzero.

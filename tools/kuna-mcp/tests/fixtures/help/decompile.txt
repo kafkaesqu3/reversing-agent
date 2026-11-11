@@ -1,0 +1,40 @@
+usage: kuna decompile <binary> <name|0xaddr> [--addr] [--json] [--raw] [--regions] \
+                      [--language auto|c|rust] [--mode auto|reliable|aggressive|fast] \
+                      [--option N V].. [--kassert ARGS].. \
+                      [--define-function S[-E][=N]|@FILE].. \
+                      [--assert DIRECTIVE|@FILE].. [--assert-strict] \
+                      [--isa auto|arm|thumb] [--slice ARCH] [--target T] \
+                      [--sleighpath D] [--decomp-dbg P]
+                      [--raw-image --target T --base VMA]
+
+Decompile ONE function.  The target is a name, or an address with --addr
+(a `0x`-prefixed target implies it).  --json emits the decompile-all record
+for that one function ({binary,count,functions:[{name,address,code,variables,..}]});
+without it, the C text alone.
+
+--option NAME VALUE (repeatable) flips one phase-model decision for this run;
+`kuna catalog` lists them and `kuna docs options` explains the tiers.
+--mode applies an option preset (`kuna modes`); omitted, `auto` picks one by
+input size.  Explicit --option values win over the preset.
+--language selects the output language; omitted, it follows the binary.
+
+--define-function <start[-end][=name] | @file> (repeatable) declares where a
+function starts and ends: start names an entry discovery missed, the
+exclusive end bounds its flow so it stops swallowing its neighbours.
+
+--assert <directive | @file> (repeatable) states a fact the engine could not
+derive.  The vocabulary is function, typedef, prototype, data, param, return,
+name, type, comment, flow, readonly, volatile, bytes -- for instance
+`prototype login int login(char *user,char *pw)`, `type v2 char[16]`,
+`name v2 credbuf`, `readonly 0x404028+8`, `flow 0x1405 return`.
+`bytes <addr> <hex|@FILE>` overlays recovered plaintext -- what a packer
+writes over itself -- onto the loaded image; the file on disk is untouched.
+@FILE holds one per line with `#` comments, which is what makes an override
+durable across invocations.  A directive the engine declines is reported and
+the run still succeeds; --assert-strict makes it exit 1 instead.
+
+--sleighpath D and --decomp-dbg P override where this run reads the compiled
+SLEIGH tree and which engine binary it drives; without them both are found
+beside this executable (see `kuna docs cli`, and KUNA_SPECS/KUNA_DECOMP_DBG).
+
+Whole-binary runs are `kuna decompile-all` / `kuna functions`.

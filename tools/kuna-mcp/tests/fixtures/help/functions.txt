@@ -1,0 +1,32 @@
+usage: kuna functions <binary> [--json] [--summary] \
+                [--filter REGEX] [--min-size N] [--max-size N] \
+                [--reachable-from <name|0xaddr>] [--sort addr|size|name] [--limit N] \
+                [--define-function S[-E][=N]|@FILE].. [--jobs N|auto] \
+                [--mode auto|reliable|aggressive|fast] [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]
+                [--raw-image --target T --base VMA (--entry|--addr VMA)..]
+
+List every function kuna discovers in a binary as `<addr>\t<name>` (or
+--json: {binary,count,total,functions:[{name,address,address_hex,aliases,size}]}).
+
+Triage: --filter REGEX matches the name or any alias; --min-size/--max-size
+bound the extent; --reachable-from <name|0xaddr> keeps only what that
+function reaches through the call graph (the `kuna xrefs` edges);
+--sort addr|size|name orders (size is largest first) and --limit N caps.
+
+--summary answers `where do I start` in a few hundred bytes instead of a
+function list: the image entry point, how many functions it reaches, how
+many have no call site, the size histogram, and the --limit largest
+functions (10 by default). Its `warnings` array repeats the loader's
+header repairs (a dropped ELF section table, a repaired PE DOS magic, a
+clamped data-directory count) that the run also printed on stderr.
+Shares decompile-all's discovery policy, so the inventory always contains
+every function a whole-binary run would decompile; on a non-x86-64 binary
+that means a full prologue-pattern + gap-walk discovery pass.
+--define-function <start[-end][=name] | @file> (repeatable) declares an entry
+discovery missed and its exclusive extent; it enumerates like any other.
+--jobs N|auto runs the discovery walk on N decode lanes inside this process
+(`auto` = this machine's parallelism, capped at 32). The inventory is the
+serial one byte for byte; one stderr line says how many lanes ran, or why
+it declined. There is no worker pool here -- nothing is decompiled.
+Discovering no function at all exits 1 with the reason on stderr and in
+the document's `error` field (a packed image is named as such).

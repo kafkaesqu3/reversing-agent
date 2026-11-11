@@ -1,0 +1,30 @@
+{
+  "binary": "C:\\Windows\\System32\\winver.exe",
+  "language": "c-language",
+  "count": 1,
+  "error": null,
+  "functions": [
+    {
+      "name": "sub_140002010",
+      "address": 5368717328,
+      "address_hex": "0x140002010",
+      "aliases": [],
+      "object_location": null,
+      "size": 4080,
+      "code": "unsigned int sub_140002010(void)\n{\n  return sub_140001c80(); // tail-call\n}",
+      "error": null,
+      "unstructured_gotos": 0,
+      "line_mappings": [
+        {
+          "line_number": 3,
+          "addresses": [
+            5368717328
+          ]
+        }
+      ],
+      "variables": [],
+      "types": []
+    }
+  ],
+  "assertions": []
+}

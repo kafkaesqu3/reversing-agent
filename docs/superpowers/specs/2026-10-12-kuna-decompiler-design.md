@@ -163,6 +163,86 @@ per-function watchdog and long paths are untested on Windows upstream. The only
 the scratch directory inherits `%TEMP%`'s ACL, acceptable on a single-operator VM. The §9.2
 self-test exists to catch the rest on this host.
 
+### 3.6 Windows measurement (2026-11-10)
+
+Measured on the lab host (Windows 11 Pro 26200) with the pinned `v1.808` Windows assets, both
+hashes re-verified. Captures are checked in under `tools/kuna-mcp/tests/fixtures/`.
+
+**Install-time finding.** `tar.exe` must be called by full path
+(`%SystemRoot%\System32\tar.exe`). On this host Git's GNU tar is first on `PATH`; it reads
+`C:` in `C:\...` as a remote host, so the specs never expand, and every Kuna command that
+loads a binary then fails with `No sleigh specification for x86:LE:64:default`.
+
+`kuna --version` prints exactly `kuna 1.808`.
+
+| Capture (`winver.exe`, 32,768 bytes) | Exit | Wall clock |
+|---|---:|---:|
+| `functions --summary --json` | 0 | 0.24 s |
+| `functions --json` | 0 | 0.15 s |
+| `decompile-all --json --functions sub_140002010` | 0 | 0.16 s |
+| `catalog --json` | 0 | 0.06 s |
+| `strings --json` | 0 | 0.23 s |
+| `crypto --json` | 0 | 0.04 s |
+| `xrefs --to sub_140002010 --json` | 0 | 0.20 s |
+| `disassemble sub_140002010 --json` | 0 | 0.21 s |
+| `read sub_140002010 --json` | 0 | 0.15 s |
+| `decompile-all … --option no-such-option 1` | 2 | 0.03 s |
+| `decompile-project --stream --jobs auto` | 0 | 0.66 s |
+| `decompile-project --stream --jobs 1` | 0 | 0.34 s |
+
+Both exports: 32 functions, 0 failed, no `.streaming` left. The inventory (`functions`) lists
+69 functions; the export decompiles 32 — `decompile-project` writes "every selected executable
+function", so the two counts are not expected to match. The §9.2 self-test therefore checks the
+export's own `index.jsonl`, never the inventory count.
+
+**Export layout.** Files are named after the binary's **full file name**, not its stem:
+`winver.exe.c` (13,429 B), `winver.exe.h` (6,097 B), `winver.exe.asm` (278,708 B),
+`index.jsonl` (3,387 B), `README.md` (3,527 B). Index records are
+`{"seq","name","addr","size","c_offset","c_len","error"}` with `addr` a hex string. `.asm`
+labels are `<name>:  ; <addr>`.
+
+**`.streaming` is a JSON status document, not an empty marker.** While running and on failure it
+holds `{"schema":1,"phase":…,"pid":…,"jobs":…,"functions_total":…,"functions_done":…,
+"functions_failed":…,"error":…}`. A load failure leaves `.streaming` in place with
+`"phase":"failed"` and an `error` string, plus a README that says the export failed. The
+wrapper's state machine (§6.6) treats `phase == "failed"` as `failed` regardless of PID.
+
+**JSON shapes.** Decimal twins of `*_hex` fields, all dropped by the wrapper: `address`, `start`,
+`end`, `from_address`, `to_address`. `bytes` is an integer count at the top of `disassemble`/`read`
+documents and a hex string inside `instructions[]`/`rows[]`; it is kept. Top-level record keys:
+`functions` (functions, decompile-all), `strings`, `constants` (crypto), `xrefs`,
+`instructions` (disassemble), `rows` (read). `catalog --json` is a bare list; rows also carry
+`tier`, `symptoms[]`, `phase`, `issue` and more than the five fields `kuna_options` returns.
+`decompile-all` keeps a top-level `language` field (`"c-language"`).
+
+**Flag table** (help text wins over §6.2):
+
+| Wrapper argument | Kuna flag |
+|---|---|
+| `kuna_functions` `filter`/`min_size`/`reachable_from`/`sort` | `--filter REGEX`, `--min-size N`, `--reachable-from <name\|0xaddr>`, `--sort addr\|size\|name` |
+| `kuna_decompile` name targets | `--functions a,b,..` (one comma list) |
+| `kuna_decompile` `0x` targets | `--addr 0xVMA` **repeated once per address** |
+| `kuna_decompile` `mode` | `--mode auto\|reliable\|aggressive\|fast` |
+| `kuna_decompile` `options` | `--option NAME VALUE`, repeated |
+| `kuna_disassemble`/`kuna_read` `target` | positional `<name\|0xaddr\|0xstart-0xend>`; `--addr` is a switch marking a bare hex address |
+| `count`, `size`, `as_type` | `--count N`, `--bytes N`, `--as code\|data\|auto` |
+| `follow` | `--follow` (switch) |
+| `kuna_xrefs` | `--to X` or `--from X`; `--kind call,jump,data,read,write` |
+| `kuna_strings` | `--filter REGEX`, `--encoding ascii\|utf8\|utf16\|all`, `--min-length N` |
+| `kuna_crypto` | `--algorithm SUBSTR` |
+| `kuna_unpack` | `unpack <binary> -o OUT --json` |
+| `kuna_export` | `decompile-project <binary> --stream --jobs N\|auto -o DIR` |
+
+**Deviations from §6.2 that follow from this.**
+1. `kuna_decompile` has no `language` argument: no such flag exists.
+2. `0x…` targets become one `--addr` per address, not a comma list.
+3. `--follow` is a switch.
+4. `kuna_unpack` passes `--json` and returns Kuna's document.
+5. Python parameter names: `bytes` → `size`, `as` → `as_type`, `to`/`from` →
+   `xref_to`/`xref_from` (keywords and builtins become the MCP argument names).
+6. An unknown `--option` exits 2 with `error: option <name>: Unknown option; …` on stderr; the
+   wrapper relays it verbatim.
+
 ---
 
 ## 4. Architecture
