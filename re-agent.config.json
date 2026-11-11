@@ -493,6 +493,37 @@
           "justification": "The fenced parallel-call transcript preserves quoted upstream history using Agent tool blocks; Codex workflow instructions outside that historical example use Codex subagent collaboration."
         }
       ]
+    },
+    {
+      "namespace": "kuna",
+      "enabled": true,
+      "source": {
+        "type": "github-archive",
+        "repo": "Noelo-Lab/kuna",
+        "commit": "ccdf0844750b1dd93e73e3fe6a4353576d0d7da3",
+        "treeSha256": "16818f39b5902657f3af52c00604c3fd2663c86a69a9432f94dc4ab7983415c8",
+        "subPath": "skills/kuna"
+      },
+      "review": {
+        "reviewedBy": "",
+        "reviewedAt": "",
+        "reviewedCommit": "",
+        "notes": ""
+      },
+      "targetServers": [
+        "kuna"
+      ],
+      "adaptation": {
+        "toolRenames": {}
+      },
+      "scanExceptions": [],
+      "skills": [
+        {
+          "upstream": "kuna",
+          "name": "kuna-decompiler",
+          "enabled": true
+        }
+      ]
     }
   ]
 }

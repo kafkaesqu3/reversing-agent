@@ -649,7 +649,7 @@ evidence.
 | 4 | **Every read call re-loads the binary.** Large binaries make `kuna_xrefs`/`kuna_strings` slow. | W2 directs bulk reading to the export; the per-call timeout bounds the damage. A persistent `decomp_dbg` session is a later optimisation. |
 | 5 | **Pin drift.** Upstream moves daily; this pin will be weeks old quickly. | Upgrade is a config edit of `pin` and both hashes, a matching skill `commit`/`treeSha256`, a tool-catalog refresh, and a re-run. The startup version check catches a half-done upgrade. |
 | 6 | **Export disk use.** `.asm` is about 4× the `.c` (§3.3). | Accepted; exports live with the case and are deleted with it. |
-| 7 | **`treeSha256` computed off-host** (§8.2). | Re-computed by `Get-TreeHash` during vendoring; a mismatch stops the pack. |
+| 7 | **`treeSha256` computed off-host** (§8.2). | Re-computed by `Get-TreeHash` during vendoring; a mismatch stops the pack. **Happened 2026-11-10:** the off-host value hashed the file as `skill.md` (skill directory as root); `Get-TreeHash` hashes the staging parent, so the path is `kuna/skill.md` and the tree hash is `16818f39b5902657f3af52c00604c3fd2663c86a69a9432f94dc4ab7983415c8`. The file bytes matched the recorded `SKILL.md` SHA-256 `9ffc2113…a52e` from both the archive and the raw file at the pinned commit; re-pinned with the operator's approval. |
 
 ---
 
