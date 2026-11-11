@@ -1106,7 +1106,7 @@ function Install-NativeSseServer {
         }
     }
 
-    $zip = Get-VerifiedRelease -Server $Server -Config $Config
+    $zip = @((Get-VerifiedRelease -Server $Server -Config $Config).Values)[0]
     Expand-Archive -LiteralPath $zip -DestinationPath $installDir -Force
 
     $exe = Get-ChildItem -LiteralPath $installDir -Filter "$($Server.name).exe" -Recurse -File |
@@ -1253,11 +1253,16 @@ function Invoke-Download {
 function Get-VerifiedRelease {
     <#
     .SYNOPSIS
-        Downloads a pinned GitHub release asset and verifies its SHA-256.
+        Downloads every pinned GitHub release asset and verifies each SHA-256.
     .DESCRIPTION
         This ecosystem is full of near-identical forks, so an unpinned or
         unverified source is a supply-chain hole. A hash mismatch aborts that
         server's install; unverified code is never executed.
+
+        Every asset is hashed before any path is returned, so no caller can
+        expand one archive while a sibling is still unverified (fail-closed,
+        skills spec section 4.4). Kuna, for one, ships its engine and its SLEIGH
+        specs as two assets.
 
         A config hash still set to the PIN-ME placeholder is also refused, but
         the error carries the hash that was actually computed so the operator
@@ -1267,8 +1272,10 @@ function Get-VerifiedRelease {
         The server's config entry, carrying source.repo, source.pin, source.sha256.
     .PARAMETER Config
         The parsed configuration object.
+    .OUTPUTS
+        [hashtable] Asset file name to verified full path.
     .EXAMPLE
-        Get-VerifiedRelease -Server $s -Config $cfg
+        $zip = (Get-VerifiedRelease -Server $s -Config $cfg)['pdbsql-windows-x64.zip']
     #>
     [CmdletBinding()]
     param(
@@ -1276,34 +1283,39 @@ function Get-VerifiedRelease {
         [Parameter(Mandatory)][object]$Config
     )
 
-    $assetNames = @($Server.source.sha256.PSObject.Properties.Name)
-    if ($assetNames.Count -ne 1) {
-        throw ("Server '$($Server.name)' must pin exactly one release asset in " +
-            "source.sha256; found $($assetNames.Count).")
+    # Enumerated rather than read through .Properties.Name: StrictMode throws on
+    # that member when the object has no properties at all.
+    $assetNames = @($Server.source.sha256.PSObject.Properties | ForEach-Object { $_.Name })
+    if ($assetNames.Count -lt 1) {
+        throw ("Server '$($Server.name)' must pin at least one release asset in " +
+            'source.sha256.')
     }
-    $asset = $assetNames[0]
-    $expected = $Server.source.sha256.$asset
 
     $dir = Join-Path $Config.paths.toolRoot 'mcp\downloads'
     if (-not (Test-Path -LiteralPath $dir)) {
         $null = New-Item -ItemType Directory -Path $dir -Force
     }
-    $target = Join-Path $dir $asset
 
-    if (-not (Test-Path -LiteralPath $target)) {
-        $uri = "https://github.com/$($Server.source.repo)/releases/download/" +
-        "$($Server.source.pin)/$asset"
-        Write-ReAgentLog -Level INFO -Message "Downloading $asset from $uri"
-        Invoke-Download -Uri $uri -OutFile $target
+    $verified = @{}
+    foreach ($asset in $assetNames) {
+        $target = Join-Path $dir $asset
+        if (-not (Test-Path -LiteralPath $target)) {
+            $uri = "https://github.com/$($Server.source.repo)/releases/download/" +
+            "$($Server.source.pin)/$asset"
+            Write-ReAgentLog -Level INFO -Message "Downloading $asset from $uri"
+            Invoke-Download -Uri $uri -OutFile $target
+        }
+        $verified[$asset] = $target
     }
 
-    $actual = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
-
-    Assert-FileHash -Actual $actual -Expected $expected -Label $asset `
-        -RecordHint "mcpServers[$($Server.name)].source.sha256"
-
-    Write-ReAgentLog -Level INFO -Message "Verified $asset ($actual)."
-    return $target
+    foreach ($asset in $assetNames) {
+        $hash = Get-FileHash -LiteralPath $verified[$asset] -Algorithm SHA256
+        $actual = $hash.Hash.ToLowerInvariant()
+        Assert-FileHash -Actual $actual -Expected $Server.source.sha256.$asset -Label $asset `
+            -RecordHint "mcpServers[$($Server.name)].source.sha256"
+        Write-ReAgentLog -Level INFO -Message "Verified $asset ($actual)."
+    }
+    return $verified
 }
 
 function Expand-X64dbgPlugin {
@@ -1609,7 +1621,7 @@ function Install-PluginInprocServer {
             -Reason 'x64dbg was not found on this host.'
     }
 
-    $payload = Get-VerifiedRelease -Server $Server -Config $Config
+    $payload = @((Get-VerifiedRelease -Server $Server -Config $Config).Values)[0]
     Expand-X64dbgPlugin -ArchivePath $payload -ReleaseRoot $Inventory.X64dbgRoot
 
     $tokenRoot = Join-Path $Config.paths.toolRoot 'mcp\tokens'

@@ -458,14 +458,22 @@ Describe 'Get-VerifiedRelease' {
             paths = [PSCustomObject]@{ toolRoot = $TestDrive }
         }
         function Get-RelServer {
-            param($Sha = 'PIN-ME', $Asset = 'a.zip')
+            param([hashtable]$Assets = @{ 'a.zip' = 'PIN-ME' })
+            $sha = [PSCustomObject]@{}
+            foreach ($k in $Assets.Keys) {
+                $sha | Add-Member -NotePropertyName $k -NotePropertyValue $Assets[$k]
+            }
             [PSCustomObject]@{
                 name   = 'x64dbg-x64'
                 source = [PSCustomObject]@{
-                    repo   = 'duty1g/x64dbg-mcp-server'; pin = 'v1.3'
-                    sha256 = [PSCustomObject]@{ $Asset = $Sha }
+                    repo = 'duty1g/x64dbg-mcp-server'; pin = 'v1.3'; sha256 = $sha
                 }
             }
+        }
+        function Get-PayloadHash {
+            $probe = Join-Path $TestDrive 'probe.txt'
+            'payload' | Set-Content -LiteralPath $probe
+            (Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant()
         }
     }
 
@@ -481,7 +489,7 @@ Describe 'Get-VerifiedRelease' {
         Mock -ModuleName ReAgent.Servers Invoke-Download {
             'payload' | Set-Content -LiteralPath $OutFile
         }
-        { Get-VerifiedRelease -Server (Get-RelServer -Sha ('0' * 64) -Asset 'b.zip') `
+        { Get-VerifiedRelease -Server (Get-RelServer -Assets @{ 'b.zip' = ('0' * 64) }) `
                 -Config $Script:RelCfg } | Should -Throw '*mismatch*'
     }
 
@@ -489,23 +497,36 @@ Describe 'Get-VerifiedRelease' {
         Mock -ModuleName ReAgent.Servers Invoke-Download {
             'payload' | Set-Content -LiteralPath $OutFile
         }
-        $probe = Join-Path $TestDrive 'probe.txt'
-        'payload' | Set-Content -LiteralPath $probe
-        $hash = (Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant()
-        Get-VerifiedRelease -Server (Get-RelServer -Sha $hash -Asset 'c.zip') `
-            -Config $Script:RelCfg | Should -BeLike '*c.zip'
+        $hash = Get-PayloadHash
+        (Get-VerifiedRelease -Server (Get-RelServer -Assets @{ 'c.zip' = $hash }) `
+            -Config $Script:RelCfg)['c.zip'] | Should -BeLike '*c.zip'
     }
 
-    It 'insists on exactly one pinned asset' {
-        $s = [PSCustomObject]@{
-            name   = 'x'
-            source = [PSCustomObject]@{
-                repo   = 'a/b'; pin = 'v1'
-                sha256 = [PSCustomObject]@{ 'one.zip' = 'x'; 'two.zip' = 'y' }
-            }
+    It 'returns every verified asset keyed by name' {
+        Mock -ModuleName ReAgent.Servers Invoke-Download {
+            'payload' | Set-Content -LiteralPath $OutFile
         }
-        { Get-VerifiedRelease -Server $s -Config $Script:RelCfg } |
-            Should -Throw '*exactly one*'
+        $h = Get-PayloadHash
+        $r = Get-VerifiedRelease -Config $Script:RelCfg `
+            -Server (Get-RelServer -Assets @{ 'd.zip' = $h; 'e.tar.gz' = $h })
+        $r.Keys.Count | Should -Be 2
+        $r['e.tar.gz'] | Should -BeLike '*e.tar.gz'
+    }
+
+    It 'checks every hash before returning anything' {
+        Mock -ModuleName ReAgent.Servers Invoke-Download {
+            'payload' | Set-Content -LiteralPath $OutFile
+        }
+        $h = Get-PayloadHash
+        { Get-VerifiedRelease -Config $Script:RelCfg `
+                -Server (Get-RelServer -Assets @{ 'f.zip' = $h; 'g.zip' = ('0' * 64) }) } |
+            Should -Throw '*mismatch*'
+        Should -Invoke -ModuleName ReAgent.Servers Invoke-Download -Times 2 -Exactly
+    }
+
+    It 'refuses a server that pins no asset' {
+        { Get-VerifiedRelease -Server (Get-RelServer -Assets @{}) -Config $Script:RelCfg } |
+            Should -Throw '*at least one*'
     }
 }
 
@@ -654,7 +675,7 @@ Describe 'Install-PluginInprocServer' {
     It 'pre-seeds a 32 hex char token, matching the plugin format' {
         $root = Join-Path $TestDrive 'x64dbg-release'
         $null = New-Item -ItemType Directory -Path (Join-Path $root 'x64') -Force
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { 'C:\dl\a.zip' }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'a.zip' = 'C:\dl\a.zip' } }
         Mock -ModuleName ReAgent.Servers Expand-X64dbgPlugin { }
         $cfg = [PSCustomObject]@{ paths = [PSCustomObject]@{ toolRoot = $TestDrive } }
         $inv = [PSCustomObject]@{ X64dbgRoot = $root }
@@ -672,7 +693,7 @@ Describe 'Install-PluginInprocServer' {
         '{ "IpAddress": "127.0.0.1", "Port": 9094, "AutoStart": true,
            "AuthToken": "pluginownedtoken" }' |
             Set-Content (Join-Path $root 'x64\mcp_config.json')
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { 'C:\dl\a.zip' }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'a.zip' = 'C:\dl\a.zip' } }
         Mock -ModuleName ReAgent.Servers Expand-X64dbgPlugin { }
         $cfg = [PSCustomObject]@{ paths = [PSCustomObject]@{ toolRoot = $TestDrive } }
         Install-PluginInprocServer -Server $Script:XSrv -Config $cfg `
@@ -1166,7 +1187,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $toolRoot = Join-Path $TestDrive 'case1'
         $cfg = [PSCustomObject]@{
@@ -1200,7 +1221,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-noboot.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = (Join-Path $TestDrive 'case-noboot')
@@ -1223,7 +1244,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-empty.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = (Join-Path $TestDrive 'case2')
@@ -1251,7 +1272,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-version.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = (Join-Path $TestDrive 'case-version')
@@ -1288,7 +1309,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-stop.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = $toolRoot; symbolCache = 'C:\re\symbols' }
@@ -1318,7 +1339,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-fresh.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = (Join-Path $TestDrive 'case-fresh')
@@ -1348,7 +1369,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-restart.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $toolRoot = Join-Path $TestDrive 'case-restart'
         $cfg = [PSCustomObject]@{
@@ -1385,7 +1406,7 @@ Describe 'Install-NativeSseServer' {
         $zip = Join-Path $TestDrive 'pdbsql-current.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $cfg = [PSCustomObject]@{
             paths = [PSCustomObject]@{ toolRoot = (Join-Path $TestDrive 'case-current')
@@ -1526,7 +1547,7 @@ Describe 'Install-NativeSseServer, ghidrasql extension wiring' {
         $zip = Join-Path $TestDrive 'ghidrasql.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $vendorCache = Join-Path $TestDrive 'vc-installed'
         $dist = Join-Path $vendorCache 'libghidra\ghidra-extension\dist'
@@ -1599,7 +1620,7 @@ Describe 'Install-NativeSseServer, ghidrasql extension wiring' {
         $zip = Join-Path $TestDrive 'ghidrasql-boot.zip'
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
-        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { $zip }
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zip } }
 
         $vendorCache = Join-Path $TestDrive 'vc-installed-boot'
         $dist = Join-Path $vendorCache 'libghidra\ghidra-extension\dist'
