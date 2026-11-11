@@ -1228,3 +1228,62 @@ Describe 'Get-SqlCheck' {
         Get-SqlCheck -Config $cfg | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Test-StdioServerLive' {
+    BeforeAll {
+        $Script:KunaSrv = [PSCustomObject]@{ name = 'kuna'; kind = 'native-cli-stdio'
+            transport = 'stdio'
+            verify = [PSCustomObject]@{ tool = 'kuna_triage'
+                args = [PSCustomObject]@{ binary = 'C:\Windows\System32\winver.exe' }
+                expect = '"count":\s*[1-9]' } }
+        $Script:KunaRes = [PSCustomObject]@{ Command = [PSCustomObject]@{
+                Executable = 'C:\v\python.exe'; Arguments = @('-m', 'kuna_mcp')
+                Env = @{ A = 'b' } } }
+    }
+
+    It 'passes when the verify call text matches, probing the exact launch command' {
+        Mock -ModuleName ReAgent.Verify Invoke-McpProbe {
+            [PSCustomObject]@{ ok = $true; toolCount = 12; tools = @('kuna_triage')
+                call = [PSCustomObject]@{ text = '{"count":69}'; length = 12 } } }
+        (Test-StdioServerLive -Server $Script:KunaSrv -Result $Script:KunaRes).Status |
+            Should -Be 'pass'
+        Should -Invoke -ModuleName ReAgent.Verify Invoke-McpProbe -ParameterFilter {
+            ($ProbeArgs -join ' ') -eq
+            '--transport=stdio --command=C:\v\python.exe --arg=-m --arg=kuna_mcp --env=A=b' -and
+            $PythonPath -eq 'C:\v\python.exe' -and $Calls[0].tool -eq 'kuna_triage' -and
+            $Calls[0].args.binary -eq 'C:\Windows\System32\winver.exe' }
+    }
+
+    It 'fails when the text does not match' {
+        Mock -ModuleName ReAgent.Verify Invoke-McpProbe {
+            [PSCustomObject]@{ ok = $true; toolCount = 12; tools = @('kuna_triage')
+                call = [PSCustomObject]@{ text = '{"count":0}'; length = 11 } } }
+        (Test-StdioServerLive -Server $Script:KunaSrv -Result $Script:KunaRes).Status |
+            Should -Be 'fail'
+    }
+
+    It 'is not-testable when the server cannot be started' {
+        Mock -ModuleName ReAgent.Verify Invoke-McpProbe {
+            [PSCustomObject]@{ ok = $false; error = 'process exited' } }
+        $r = Test-StdioServerLive -Server $Script:KunaSrv -Result $Script:KunaRes
+        $r.Status | Should -Be 'not-testable'
+        $r.Detail | Should -BeLike '*process exited*'
+    }
+
+    It 'is not-testable without a launch command' {
+        (Test-StdioServerLive -Server $Script:KunaSrv `
+                -Result ([PSCustomObject]@{ Command = $null })).Status | Should -Be 'not-testable'
+    }
+}
+
+Describe 'Get-ServerProbeContext for native-cli-stdio' {
+    It 'resolves the command without an inventory' {
+        Mock -ModuleName ReAgent.Verify Get-StdioLaunchCommand {
+            [PSCustomObject]@{ Executable = 'p.exe'; Arguments = @('-m', 'kuna_mcp'); Env = @{} } }
+        $c = Get-ServerProbeContext -Config @{} -Inventory $null -Server (
+            [PSCustomObject]@{ name = 'kuna'; transport = 'stdio'; kind = 'native-cli-stdio' })
+        $c.Ok | Should -BeTrue
+        $c.PythonPath | Should -Be 'p.exe'
+        $c.ProbeArgs | Should -Contain '--arg=kuna_mcp'
+    }
+}

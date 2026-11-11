@@ -1217,7 +1217,9 @@ function Get-StdioLaunchCommand {
         [Parameter(Mandatory)][object]$Config,
         [AllowNull()][object]$Inventory = $null
     )
-    switch ($Server.kind) {
+    $kind = ''
+    if ($Server.PSObject.Properties.Name -contains 'kind') { $kind = "$($Server.kind)" }
+    switch ($kind) {
         'venv-stdio' {
             if (-not $Inventory) { return $null }
             return Get-WindbgLaunchCommand -Config $Config -Inventory $Inventory

@@ -5,7 +5,7 @@ Import-Module (Join-Path $PSScriptRoot 'ReAgent.Agents.psm1') -Force
 # Depends on functions exported by sibling modules, which Install-REAgent.ps1
 # imports into the session before this one: Write-ReAgentLog, Write-Utf8NoBomFile
 # (Common), Invoke-CommandLine (Discovery), Test-PdbPathCheck (Symbols),
-# Get-VenvPython / Get-ServerVenvPath / Get-WindbgLaunchCommand (Servers),
+# Get-VenvPython / Get-ServerVenvPath / Get-StdioLaunchCommand (Servers),
 # Get-ToolCatalog / Get-CatalogServerTool / Compare-ToolCatalog / Test-SkillAdaptation /
 # Get-SkillFrontmatter / Get-SkillToolReference (Skills).
 
@@ -489,7 +489,6 @@ function Test-HttpServerLive {
         [Parameter(Mandatory)][string]$PythonPath
     )
 
-    $name = "$($Server.name) live call"
     $url = "http://$($Server.bind):$($Server.port)$($Server.path)"
     $transport = 'http'
     if ($Server.PSObject.Properties.Name -contains 'transport' -and
@@ -502,24 +501,75 @@ function Test-HttpServerLive {
         if ($token) { $probeArgs += "--header=Authorization=Bearer $token" }
     }
 
-    $hasVerify = $Server.PSObject.Properties.Name -contains 'verify'
-    $calls = @()
-    if ($hasVerify -and $Server.verify.tool) {
-        $call = @{ tool = $Server.verify.tool; args = @{} }
-        if ($Server.verify.PSObject.Properties.Name -contains 'args') {
-            foreach ($p in $Server.verify.args.PSObject.Properties) {
-                $call.args[$p.Name] = $p.Value
-            }
-        }
-        $calls = @($call)
-    }
-
     $r = Invoke-McpProbe -PythonPath $PythonPath -ProbeScript (Get-ProbeScriptPath) `
-        -ProbeArgs $probeArgs -Calls $calls
+        -ProbeArgs $probeArgs -Calls @(Get-VerifyCall -Server $Server)
+    # The host-app hint reads kind-specific fields, so build it only when it is shown.
+    $hint = ''
+    if (-not $r.ok -and $r.PSObject.Properties.Name -contains 'error') {
+        $hint = Get-HostAppHint -Server $Server
+    }
+    return Get-ProbeVerdict -Server $Server -Probe $r -UnreachableLead "Could not reach $url" `
+        -UnreachableHint $hint
+}
 
+function Get-VerifyCall {
+    <#
+    .SYNOPSIS
+        Builds the probe call from a server's verify block; none when it has no verify.tool.
+    .PARAMETER Server
+        The server's config entry.
+    .EXAMPLE
+        Get-VerifyCall -Server $s
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server)
+
+    if (-not ($Server.PSObject.Properties.Name -contains 'verify' -and $Server.verify.tool)) {
+        return @()
+    }
+    $call = @{ tool = $Server.verify.tool; args = @{} }
+    if ($Server.verify.PSObject.Properties.Name -contains 'args') {
+        foreach ($p in $Server.verify.args.PSObject.Properties) {
+            $call.args[$p.Name] = $p.Value
+        }
+    }
+    return @($call)
+}
+
+function Get-ProbeVerdict {
+    <#
+    .SYNOPSIS
+        Judges an mcp_probe result against the server's verify block.
+    .DESCRIPTION
+        Shared by the HTTP and stdio live checks so both apply the same rules:
+        unreachable is not-testable, a failed or toolless handshake fails, no
+        verify.tool is not-testable (a handshake alone proves nothing), and the
+        call text must match verify.expect when one is set.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Probe
+        The parsed mcp_probe output.
+    .PARAMETER UnreachableLead
+        Start of the not-testable message when the probe could not connect.
+    .PARAMETER UnreachableHint
+        The operator remedy appended to that message.
+    .EXAMPLE
+        Get-ProbeVerdict -Server $s -Probe $r -UnreachableLead 'Could not start kuna'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Probe,
+        [Parameter(Mandatory)][string]$UnreachableLead,
+        [string]$UnreachableHint = ''
+    )
+
+    $name = "$($Server.name) live call"
+    $r = $Probe
+    $hasVerify = $Server.PSObject.Properties.Name -contains 'verify'
     if (-not $r.ok -and $r.PSObject.Properties.Name -contains 'error') {
         return New-CheckResult -Name $name -Status 'not-testable' -Detail (
-            "Could not reach $url ($($r.error)). " + (Get-HostAppHint -Server $Server))
+            "$UnreachableLead ($($r.error)). $UnreachableHint".TrimEnd())
     }
     if (-not $r.ok) {
         return New-CheckResult -Name $name -Status 'fail' `
@@ -548,6 +598,46 @@ function Test-HttpServerLive {
     }
     return New-CheckResult -Name $name -Status 'pass' -Detail (
         "$($r.toolCount) tools; '$($Server.verify.tool)' returned $($r.call.length) chars.")
+}
+
+function Test-StdioServerLive {
+    <#
+    .SYNOPSIS
+        Live check for a stdio server, driven by its verify block.
+    .DESCRIPTION
+        Spawns exactly the launch command the clients run (from the install or
+        manifest replay result), makes the configured verify call, and judges it
+        with the same rules as the HTTP check. The probe runs under the server's
+        own interpreter, which carries the mcp client library.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Result
+        The server result carrying Command.
+    .EXAMPLE
+        Test-StdioServerLive -Server $s -Result $r
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Result
+    )
+
+    $cmd = $Result.Command
+    if (-not $cmd -or -not $cmd.Executable) {
+        return New-CheckResult -Name "$($Server.name) live call" -Status 'not-testable' `
+            -Detail 'No launch command is recorded for this server. Re-run the installer.'
+    }
+    $probeArgs = @('--transport=stdio', "--command=$($cmd.Executable)")
+    foreach ($a in $cmd.Arguments) { $probeArgs += "--arg=$a" }
+    if ($cmd.Env) {
+        foreach ($k in $cmd.Env.Keys) { $probeArgs += "--env=$k=$($cmd.Env[$k])" }
+    }
+    $r = Invoke-McpProbe -PythonPath $cmd.Executable -ProbeScript (Get-ProbeScriptPath) `
+        -ProbeArgs $probeArgs -Calls @(Get-VerifyCall -Server $Server)
+    return Get-ProbeVerdict -Server $Server -Probe $r `
+        -UnreachableLead "Could not start '$($Server.name)' from '$($cmd.Executable)'" `
+        -UnreachableHint ('Re-run the installer; its server phase rebuilds the venv ' +
+            'and the launch command.')
 }
 
 function Get-HostAppHint {
@@ -686,8 +776,7 @@ function Get-ServerCheck {
                 }
                 default {
                     if ($s.transport -eq 'stdio') {
-                        $checks += Test-ServerNotTestable -ServerName $s.name `
-                            -Reason 'No live check is implemented for this server yet.'
+                        $checks += Test-StdioServerLive -Server $s -Result $result
                     } else {
                         $checks += Test-HttpServerLive -Server $s -Config $Config `
                             -PythonPath (Get-ProbeInterpreter -Config $Config)
@@ -709,9 +798,10 @@ function Get-ServerProbeContext {
     .DESCRIPTION
         Shared between the skill-drift G3 check and the tool-catalog refresh, so a
         second caller never invents its own probe-argument dialect. HTTP servers
-        need only Config; a stdio server (mcp-windbg) also needs Inventory to
-        resolve its cdb path, so a missing Inventory - or a transport this probe
-        does not yet support - reports Ok = $false rather than throwing.
+        need only Config; a stdio server's command comes from
+        Get-StdioLaunchCommand (mcp-windbg also needs Inventory for its cdb path),
+        so a missing command - or a transport this probe does not yet support -
+        reports Ok = $false rather than throwing.
     .PARAMETER Server
         The server's config entry.
     .PARAMETER Config
@@ -737,8 +827,8 @@ function Get-ServerProbeContext {
             ProbeArgs  = @("--transport=$($Server.transport)", "--url=$url")
         }
     }
-    if ($Server.transport -eq 'stdio' -and $Inventory) {
-        $cmd = Get-WindbgLaunchCommand -Config $Config -Inventory $Inventory
+    if ($Server.transport -eq 'stdio') {
+        $cmd = Get-StdioLaunchCommand -Server $Server -Config $Config -Inventory $Inventory
         if ($cmd) {
             $probeArgs = @('--transport=stdio', "--command=$($cmd.Executable)")
             foreach ($a in $cmd.Arguments) { $probeArgs += "--arg=$a" }
@@ -1747,6 +1837,7 @@ function Assert-VerificationPassed {
 }
 
 Export-ModuleMember -Function New-CheckResult, Invoke-McpProbe, Test-ClaudeCli, `
+    Test-StdioServerLive, Get-VerifyCall, Get-ProbeVerdict, `
     Test-ClaudeMcpList, Test-GeneratedConfig, Test-ServerNotTestable, `
     Get-ProbeScriptPath, Test-PyghidraLive, Test-WindbgLive, Invoke-Verification, `
     Test-HttpServerLive, Get-HostAppHint, Get-ProbeInterpreter, Get-ServerCheck, `
