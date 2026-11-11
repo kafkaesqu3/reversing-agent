@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 
 $Script:ValidKinds = @('plugin-inproc', 'venv-stdio', 'venv-http',
-    'gui-builtin-http', 'gui-plugin-http', 'native-sse')
+    'gui-builtin-http', 'gui-plugin-http', 'native-sse', 'native-cli-stdio')
 $Script:ValidCodexScanRules = @(
     'C4-CLAUDE-SKILL-PATH', 'C4-CLAUDE-AGENT-PATH', 'C4-CLAUDE-PRECEDENCE',
     'C4-TODOWRITE', 'C4-TASK-TOOL', 'C4-AGENT-TOOL', 'C4-SKILL-TOOL',
@@ -70,6 +70,7 @@ function Test-ReAgentConfigSchema {
             throw "Duplicate server name '$($s.name)' in config."
         }
         $seenNames[$s.name] = $true
+        if ($s.kind -eq 'native-cli-stdio') { $null = Test-NativeCliStdioSchema -Server $s }
 
         # stdio servers have no port; several legitimately carry the placeholder 0.
         if ($s.transport -ne 'stdio') {
@@ -475,7 +476,55 @@ function Test-McpServerTransport {
     }
 }
 
+function Test-NativeCliStdioSchema {
+    <#
+    .SYNOPSIS
+        Validates a native-cli-stdio server entry (Kuna spec section 5.1).
+    .DESCRIPTION
+        The wrapper reads arbitrary paths and writes exports, so its roots are a
+        security boundary: an empty or relative root would confine nothing. A
+        sha256 key that does not carry the pin is the signature of a half-edited
+        upgrade, which would verify the old assets against the new pin.
+    .PARAMETER Server
+        One entry from mcpServers[].
+    .EXAMPLE
+        Test-NativeCliStdioSchema -Server $s
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server)
+
+    $n = $Server.name
+    if ($Server.transport -ne 'stdio') {
+        throw "Server '$n' is native-cli-stdio and must use transport 'stdio'."
+    }
+    if (-not $Server.wrapper -or -not $Server.wrapper.path -or -not $Server.wrapper.lock) {
+        throw "Server '$n' must set wrapper.path and wrapper.lock."
+    }
+    if (@($Server.allowRoots).Count -lt 1) {
+        throw "Server '$n' must list at least one allowRoots entry."
+    }
+    foreach ($p in @($Server.allowRoots) + @($Server.allowFiles)) {
+        if ("$p" -notmatch '^[A-Za-z]:\\') {
+            throw "Server '$n' path '$p' must be an absolute drive path (no UNC, no relative)."
+        }
+    }
+    if (-not ("$($Server.jobs)" -eq 'auto' -or "$($Server.jobs)" -match '^[1-9][0-9]*$')) {
+        throw "Server '$n' jobs must be 'auto' or a positive integer; got '$($Server.jobs)'."
+    }
+    foreach ($key in @($Server.source.sha256.PSObject.Properties | ForEach-Object { $_.Name })) {
+        if ($key -notlike "*-$($Server.source.pin)-*") {
+            throw ("Server '$n' asset '$key' does not carry the pin '$($Server.source.pin)'. " +
+                'Update every sha256 key when changing the pin.')
+        }
+    }
+    foreach ($k in 'callTimeoutSeconds', 'maxResponseBytes') {
+        if ([int]$Server.$k -le 0) { throw "Server '$n' $k must be a positive integer." }
+    }
+    return $true
+}
+
 Export-ModuleMember -Function Get-ReAgentConfig, Test-ReAgentConfigSchema, `
     Get-ServerPortMap, Write-PortsJson, Test-SkillPackSchema, Test-SkillEntrySchema, `
     Test-SkillPackSourceSchema, Test-SkillPackTargetsSchema, `
-    Test-SkillPackScanExceptionsSchema, Test-AgentSchema, Test-McpServerTransport
+    Test-SkillPackScanExceptionsSchema, Test-AgentSchema, Test-McpServerTransport, `
+    Test-NativeCliStdioSchema

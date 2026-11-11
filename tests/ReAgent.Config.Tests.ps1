@@ -470,3 +470,62 @@ Describe 'Test-McpServerTransport' {
                     Get-TestServer -Pdb $pdb)) } | Should -Throw '*module*'
     }
 }
+
+Describe 'Test-NativeCliStdioSchema' {
+    BeforeAll {
+        function Get-KunaServer {
+            [PSCustomObject]@{
+                name = 'kuna'; enabled = $true; kind = 'native-cli-stdio'; transport = 'stdio'
+                bind = '127.0.0.1'; port = 0; auth = 'none'
+                source = [PSCustomObject]@{
+                    type = 'github-release'; repo = 'Noelo-Lab/kuna'; pin = 'v1.808'
+                    sha256 = [PSCustomObject]@{
+                        'kuna-v1.808-windows-x86_64.zip' = ('a' * 64)
+                        'kuna-v1.808-specs.tar.gz'       = ('b' * 64)
+                    }
+                }
+                wrapper = [PSCustomObject]@{
+                    path = 'tools/kuna-mcp'; lock = 'tools/kuna-mcp/requirements.lock'
+                }
+                allowRoots = @('C:\re\samples', 'C:\re\agent\cases')
+                allowFiles = @('C:\Windows\System32\winver.exe')
+                jobs = 'auto'; callTimeoutSeconds = 300; maxResponseBytes = 48000
+            }
+        }
+    }
+
+    It 'accepts the spec entry' {
+        Test-NativeCliStdioSchema -Server (Get-KunaServer) | Should -BeTrue
+    }
+
+    It 'accepts a positive integer jobs value' {
+        $s = Get-KunaServer; $s.jobs = 1
+        Test-NativeCliStdioSchema -Server $s | Should -BeTrue
+    }
+
+    It 'rejects <Case>' -ForEach @(
+        @{ Case = 'empty allowRoots'; Msg = '*allowRoots*'; Mutate = { $s.allowRoots = @() } }
+        @{ Case = 'a relative root'; Msg = '*absolute*'; Mutate = { $s.allowRoots = @('re\samples') } }
+        @{ Case = 'a UNC root'; Msg = '*absolute*'; Mutate = { $s.allowRoots = @('\srv\share') } }
+        @{ Case = 'a relative allowFile'; Msg = '*absolute*'; Mutate = { $s.allowFiles = @('winver.exe') } }
+        @{ Case = 'jobs 0'; Msg = '*jobs*'; Mutate = { $s.jobs = 0 } }
+        @{ Case = 'jobs text'; Msg = '*jobs*'; Mutate = { $s.jobs = 'many' } }
+        @{ Case = 'a stale asset key'; Msg = '*v1.808*'; Mutate = {
+                $s.source.sha256 | Add-Member -NotePropertyName 'kuna-v1.785-x.zip' `
+                    -NotePropertyValue ('c' * 64) } }
+        @{ Case = 'a non-stdio transport'; Msg = '*stdio*'; Mutate = { $s.transport = 'http' } }
+        @{ Case = 'a missing lock'; Msg = '*wrapper*'; Mutate = { $s.wrapper.lock = '' } }
+        @{ Case = 'a zero timeout'; Msg = '*callTimeoutSeconds*'; Mutate = { $s.callTimeoutSeconds = 0 } }
+    ) {
+        $s = Get-KunaServer
+        . $Mutate
+        { Test-NativeCliStdioSchema -Server $s } | Should -Throw $Msg
+    }
+
+    It 'is enforced by the top-level schema check' {
+        $cfg = $Script:GoodConfig | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+        $s = Get-KunaServer; $s.allowRoots = @()
+        $cfg.mcpServers = @($cfg.mcpServers) + $s
+        { Test-ReAgentConfigSchema -Config $cfg } | Should -Throw '*allowRoots*'
+    }
+}
