@@ -131,6 +131,48 @@
         ],
         "destructive": []
       }
+    },
+    "kuna": {
+      "pin": "v1.808",
+      "toolCount": 12,
+      "tools": [
+        "kuna_crypto",
+        "kuna_decompile",
+        "kuna_disassemble",
+        "kuna_export",
+        "kuna_export_read",
+        "kuna_functions",
+        "kuna_options",
+        "kuna_read",
+        "kuna_strings",
+        "kuna_triage",
+        "kuna_unpack",
+        "kuna_xrefs"
+      ],
+      "note": "Captured by mcp_probe over stdio against the wrapper on 2026-11-10 (plan Task 7 smoke); refresh with -UpdateToolCatalog after the first installer run.",
+      "classification": {
+        "classifiedBy": "",
+        "classifiedAt": "",
+        "classifiedTools": [
+          "kuna_crypto",
+          "kuna_decompile",
+          "kuna_disassemble",
+          "kuna_export",
+          "kuna_export_read",
+          "kuna_functions",
+          "kuna_options",
+          "kuna_read",
+          "kuna_strings",
+          "kuna_triage",
+          "kuna_unpack",
+          "kuna_xrefs"
+        ],
+        "write": [
+          "kuna_export",
+          "kuna_unpack"
+        ],
+        "destructive": []
+      }
     }
   }
 }

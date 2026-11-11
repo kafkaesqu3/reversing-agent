@@ -283,3 +283,37 @@ Describe 'agent templates' {
     }
 }
 
+
+Describe 'Kuna grants from the shipped config and catalog' {
+    BeforeAll {
+        $Script:RealCat = Get-ToolCatalog -Path "$PSScriptRoot/../data/tool-catalog.json"
+        $Script:RealCfg = Get-Content "$PSScriptRoot/../re-agent.config.json" -Raw |
+            ConvertFrom-Json
+        function Get-RealAgent { param($Name) $Script:RealCfg.agents | Where-Object name -eq $Name }
+    }
+
+    It 'grants the static analyst all twelve kuna tools' {
+        $g = Get-AgentToolGrant -Agent (Get-RealAgent 'static-analyst') -Catalog $Script:RealCat
+        @($g.Tools | Where-Object { $_ -like 'mcp__kuna__*' }).Count | Should -Be 12
+    }
+
+    It 'grants the verifier every kuna read tool and neither kuna writer' {
+        $g = Get-AgentToolGrant -Agent (Get-RealAgent 'verifier') -Catalog $Script:RealCat
+        @($g.Tools | Where-Object { $_ -like 'mcp__kuna__*' }).Count | Should -Be 10
+        $g.Tools | Should -Not -Contain 'mcp__kuna__kuna_export'
+        $g.Tools | Should -Not -Contain 'mcp__kuna__kuna_unpack'
+    }
+
+    It 'stops the gate (A3) if the verifier is handed kuna_export' {
+        $f = Test-AgentLevelCheck -Agent (Get-RealAgent 'verifier') -Catalog $Script:RealCat `
+            -GrantedTools @('Read', 'mcp__kuna__kuna_export')
+        $f[0].Check | Should -Be 'A3'
+        $f[0].Message | Should -BeLike '*kuna_export*'
+    }
+
+    It 'classifies every captured kuna tool (A4 stays green)' {
+        $k = $Script:RealCat.servers.kuna
+        @(Compare-Object @($k.tools) @($k.classification.classifiedTools)).Count | Should -Be 0
+        $k.toolCount | Should -Be @($k.tools).Count
+    }
+}

@@ -29,6 +29,15 @@ that is the point: a verifier that can write can make its own evidence.
 
 "Unverified" is a real result. Prefer it to a confirmation you cannot support.
 
+## Second decompiler
+
+For each function a claim depends on, read Ghidra's decompilation (`pyghidra-mcp`) and Kuna's
+(`kuna_export_read`, or `kuna_decompile` if it was not exported). Where they agree on the
+property the claim depends on, record "two decompilers agree" as supporting — not proving —
+evidence. Where they disagree, resolve it with `kuna_disassemble` and say which engine was
+right; if it cannot be resolved statically, mark the claim unverified. The `ai_` exclusion
+applies first: names come from neither decompiler's renames.
+
 ## Reporting
 
 Stamp every finding with `verifier` and the tool calls behind it, so a reader can tell which

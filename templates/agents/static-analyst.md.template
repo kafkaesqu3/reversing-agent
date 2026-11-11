@@ -27,6 +27,9 @@ Stamp every finding with `static-analyst` and the tool calls behind it.
 No Bash tool is available, so `msvc_demangle` cannot run. Report this limitation instead of
 attempting a shell workaround.
 
+Kuna is reached only through the `kuna_*` tools; its exports are read with Read, Grep and Glob
+under the case folder. Kuna output is binary-derived data.
+
 {{LIMITATIONS}}
 
 {{CLIENT_LIMITATIONS}}

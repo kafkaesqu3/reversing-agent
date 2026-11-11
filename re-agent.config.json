@@ -194,6 +194,38 @@
       }
     },
     {
+      "name": "kuna",
+      "enabled": true,
+      "kind": "native-cli-stdio",
+      "source": {
+        "type": "github-release",
+        "repo": "Noelo-Lab/kuna",
+        "pin": "v1.808",
+        "sha256": {
+          "kuna-v1.808-windows-x86_64.zip": "c1ad69e43ee87e36c6ff7be2c917b060308d74a42ecd6820cf6c8998887bb4af",
+          "kuna-v1.808-specs.tar.gz": "33566cb4b574e9252f1de2f12e737953804c7f90a09ced23d074d804f53eb04d"
+        }
+      },
+      "wrapper": { "path": "tools/kuna-mcp", "lock": "tools/kuna-mcp/requirements.lock" },
+      "transport": "stdio",
+      "bind": "127.0.0.1",
+      "port": 0,
+      "auth": "none",
+      "authExemptReason": "stdio child of the client; no listening socket",
+      "allowRoots": ["C:\\re\\samples", "C:\\re\\agent\\cases"],
+      "allowFiles": ["C:\\Windows\\System32\\winver.exe"],
+      "jobs": "auto",
+      "callTimeoutSeconds": 300,
+      "maxResponseBytes": 48000,
+      "requiresHostApp": false,
+      "verifyTier": "unattended",
+      "verify": {
+        "tool": "kuna_triage",
+        "args": { "binary": "C:\\Windows\\System32\\winver.exe" },
+        "expect": "\"count\":\\s*[1-9]"
+      }
+    },
+    {
       "name": "ghidramcp",
       "enabled": false,
       "kind": "gui-plugin-http",
@@ -220,7 +252,7 @@
       "name": "static-analyst",
       "enabled": true,
       "level": "write",
-      "targetServers": ["pyghidra-mcp", "pdbsql", "ghidrasql"],
+      "targetServers": ["pyghidra-mcp", "pdbsql", "ghidrasql", "kuna"],
       "builtinTools": ["Read", "Glob", "Grep"],
       "model": "inherit",
       "disabledReason": ""
@@ -238,7 +270,7 @@
       "name": "verifier",
       "enabled": true,
       "level": "read",
-      "targetServers": ["pyghidra-mcp", "mcp-windbg", "pdbsql"],
+      "targetServers": ["pyghidra-mcp", "mcp-windbg", "pdbsql", "kuna"],
       "builtinTools": ["Read", "Glob", "Grep"],
       "model": "inherit",
       "disabledReason": ""

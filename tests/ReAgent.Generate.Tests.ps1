@@ -485,3 +485,19 @@ ApV+eX0BoiU3Au8agPrxoKM2s69IXWVFO1Xq/wGUl96PtBIAAA==
         ($actualBytes -join ',') | Should -Be ($expectedBytes -join ',')
     }
 }
+
+Describe 'New-McpServerEntry for a native-cli-stdio server' {
+    It 'renders the command, the arguments in order, and KUNA_SPECS' {
+        $cmd = [PSCustomObject]@{
+            Executable = 'C:\re\mcp\venvs\kuna\Scripts\python.exe'
+            Arguments  = @('-m', 'kuna_mcp', '--kuna', 'C:\re\kuna\v1.808\kuna.exe',
+                '--jobs', 'auto')
+            Env        = @{ KUNA_SPECS = 'C:\re\kuna\v1.808\specs' }
+        }
+        $e = New-McpServerEntry -TokenRoot $TestDrive -Result (
+            Get-TestResult -Name 'kuna' -Transport 'stdio' -Port 0 -Auth 'none' -Command $cmd)
+        $e.command | Should -Be 'C:\re\mcp\venvs\kuna\Scripts\python.exe'
+        ($e.args -join ' ') | Should -Be '-m kuna_mcp --kuna C:\re\kuna\v1.808\kuna.exe --jobs auto'
+        $e.env.KUNA_SPECS | Should -Be 'C:\re\kuna\v1.808\specs'
+    }
+}
