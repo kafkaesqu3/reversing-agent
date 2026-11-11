@@ -94,6 +94,12 @@ install and do not exist here. Route to a real tool or skill on this host instea
   taint propagation, privilege boundaries, entry-point reachability -> the `tob-trailmark`
   skill, which assembles a Trailmark binary graph from `pyghidra-mcp` output. It comes after
   triage or deep analysis has chosen the functions, not before.
+- **A second decompiler's opinion, a whole-binary export to grep, or a packed PE** -> the
+  `kuna-decompiler` skill, which drives the `kuna` MCP server. Run its triage at case creation:
+  it unpacks UPX-style images, refuses managed/bundled runtimes (.NET, PyInstaller) with the
+  tool to use instead, and exports every function to the case folder for Grep. It is a second
+  opinion beside `pyghidra-mcp`, not a replacement; where the two disagree, settle it against
+  assembly.
 - **Live x86/x64 dynamic debugging** (breakpoints, stepping, memory/register inspection) ->
   the `x64dbg-x64` / `x64dbg-x32` MCP servers directly. Both are attended (`requiresHostApp`):
   x64dbg must already be running with its plugin loaded. There is no dedicated skill for x64dbg
