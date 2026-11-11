@@ -394,7 +394,10 @@ async def run_checks(session, args):
             text += getattr(block, "text", "") or ""
         record = {
             "tool": planned["tool"],
-            "isError": bool(getattr(response, "isError", False)),
+            # mcp 2.x renamed isError to is_error; older servers' venvs still use isError.
+            "isError": bool(
+                getattr(response, "is_error", getattr(response, "isError", False))
+            ),
             "text": text[: args.max_chars],
             "length": len(text),
         }
