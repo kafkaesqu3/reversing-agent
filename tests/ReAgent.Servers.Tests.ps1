@@ -1699,7 +1699,7 @@ Describe 'native-cli-stdio install' {
                     pin = 'v1.808'; sha256 = [PSCustomObject]@{} }
                 wrapper = [PSCustomObject]@{ path = 'tools/kuna-mcp'
                     lock = 'tools/kuna-mcp/requirements.lock' }
-                allowRoots = @('C:\re\samples', 'C:\re\agent\cases')
+                allowRoots = @("$TestDrive\samples", "$TestDrive\agent\cases")
                 allowFiles = @('C:\Windows\System32\winver.exe')
                 jobs = 'auto'; callTimeoutSeconds = 300; maxResponseBytes = 48000
             }
@@ -1717,7 +1717,7 @@ Describe 'native-cli-stdio install' {
         $a = $c.Arguments -join ' '
         $a | Should -BeLike '-m kuna_mcp --kuna *kuna\v1.808\kuna.exe --specs *kuna\v1.808\specs*'
         $a | Should -BeLike '*--expect-version 1.808 *'
-        $a | Should -BeLike '*--allow-root C:\re\samples --allow-root C:\re\agent\cases *'
+        $a | Should -BeLike "*--allow-root $TestDrive\samples --allow-root $TestDrive\agent\cases *"
         $a | Should -BeLike '*--allow-file C:\Windows\System32\winver.exe *'
         $a | Should -BeLike "*--cases-root $TestDrive\agent\cases *"
         $a | Should -BeLike '*--jobs auto --timeout 300 --max-bytes 48000'
@@ -1788,6 +1788,23 @@ Describe 'native-cli-stdio install' {
         $r.Version | Should -Be '1.808'
         $r.Details.selfTest.Functions | Should -Be 32
         $r.Command.Arguments[1] | Should -Be 'kuna_mcp'
+    }
+
+    It 'creates every allow root and the cases root the wrapper resolves strictly' {
+        # The wrapper resolves each root with strict=True and exits on a missing one,
+        # so an installed result must not leave any of them absent.
+        Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'a' = 'x' } }
+        Mock -ModuleName ReAgent.Servers Test-NativeCliVersion { $true }
+        Mock -ModuleName ReAgent.Servers Get-WrapperVenvState {
+            @{ Current = $true; Version = '0.1.0'; LockHash = 'ab' } }
+        Mock -ModuleName ReAgent.Servers Get-CachedSelfTest {
+            @{ Jobs = 'auto'; Functions = 32; Failed = 0; Seconds = 1 } }
+        Remove-Item -Recurse -Force "$TestDrive\samples", "$TestDrive\agent" -ErrorAction Ignore
+        $r = Install-NativeCliStdioServer -Server (Get-NcServer) -Config $Script:NcCfg `
+            -Inventory ([PSCustomObject]@{ Uv = 'uv.exe' })
+        $r.Status | Should -Be 'installed'
+        Test-Path -LiteralPath "$TestDrive\samples" -PathType Container | Should -BeTrue
+        Test-Path -LiteralPath "$TestDrive\agent\cases" -PathType Container | Should -BeTrue
     }
 
     It 'reports not-installed without uv' {

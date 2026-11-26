@@ -1607,6 +1607,10 @@ function Install-NativeCliStdioServer {
         Invoke-WrapperVenvInstall -State $venv -UvPath $Inventory.Uv `
             -PackagePath (Join-Path $repoRoot $Server.wrapper.path)
     }
+    # The wrapper resolves every root strictly and exits on a missing one, which
+    # leaves the server listed but unable to connect.
+    $roots = @($Server.allowRoots) + @(Join-Path $Config.paths.agentRoot 'cases')
+    foreach ($r in $roots) { $null = New-Item -ItemType Directory -Path $r -Force }
     $selfTest = Test-NativeCliExport -Server $Server -Config $Config -Root $root
     return New-ServerResult -Server $Server -Status 'installed' `
         -Version ($Server.source.pin -replace '^v', '') `
