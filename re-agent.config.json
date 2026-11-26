@@ -496,7 +496,7 @@
     },
     {
       "namespace": "kuna",
-      "enabled": false,
+      "enabled": true,
       "source": {
         "type": "github-archive",
         "repo": "Noelo-Lab/kuna",
@@ -505,10 +505,10 @@
         "subPath": "skills/kuna"
       },
       "review": {
-        "reviewedBy": "",
-        "reviewedAt": "",
+        "reviewedBy": "david",
+        "reviewedAt": "2026-11-25",
         "reviewedCommit": "ccdf0844750b1dd93e73e3fe6a4353576d0d7da3",
-        "notes": ""
+        "notes": "Read kuna-decompiler SKILL.md (adapted to the kuna_* MCP tools) and the kuna routing line added to route-triage. Approved as a second-opinion decompiler beside pyghidra-mcp."
       },
       "targetServers": [
         "kuna"
@@ -521,8 +521,7 @@
         {
           "upstream": "kuna",
           "name": "kuna-decompiler",
-          "enabled": false,
-          "disabledReason": "Held at the review gate: adapted 2026-11-10, awaiting the operator's read of SKILL.md and the review sign-off. Enable the pack and this skill together with reviewedBy/reviewedAt."
+          "enabled": true
         }
       ]
     }

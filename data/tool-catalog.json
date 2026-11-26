@@ -151,8 +151,8 @@
       ],
       "note": "Captured by mcp_probe over stdio against the wrapper on 2026-11-10 (plan Task 7 smoke); refresh with -UpdateToolCatalog after the first installer run.",
       "classification": {
-        "classifiedBy": "",
-        "classifiedAt": "",
+        "classifiedBy": "david",
+        "classifiedAt": "2026-11-25",
         "classifiedTools": [
           "kuna_crypto",
           "kuna_decompile",
