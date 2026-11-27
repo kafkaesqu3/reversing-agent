@@ -135,15 +135,17 @@ function New-ClaudeSettingsObject {
 function Write-JsonFile {
     <#
     .SYNOPSIS
-        Writes an object as formatted JSON with a trailing newline.
+        Writes an object as formatted JSON with a trailing newline, if it changed.
     .DESCRIPTION
-        Generated config is derived state and is rewritten unconditionally. No
-        timestamps or other varying content go in, so a re-run reproduces the
-        file byte for byte - which is what the idempotency check asserts.
+        Generated config is derived state. No timestamps or other varying
+        content go in, so a re-run reproduces the file byte for byte, and
+        Write-FileIfChanged then leaves it - and its LastWriteTime - alone.
     .PARAMETER Object
         The object to serialise.
     .PARAMETER Path
         Destination file.
+    .OUTPUTS
+        [bool] True when the file was written, false when it was already current.
     .EXAMPLE
         Write-JsonFile -Object $mcp -Path 'C:\re\agent\.mcp.json'
     #>
@@ -153,12 +155,7 @@ function Write-JsonFile {
         [Parameter(Mandatory)][string]$Path
     )
 
-    $dir = Split-Path -Parent $Path
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
-        $null = New-Item -ItemType Directory -Path $dir -Force
-    }
-    Write-Utf8NoBomFile -Path $Path -Text ($Object | ConvertTo-Json -Depth 12)
-    return $Path
+    return Write-FileIfChanged -Path $Path -Text ($Object | ConvertTo-Json -Depth 12)
 }
 
 function Write-AgentConfiguration {
@@ -194,11 +191,16 @@ function Write-AgentConfiguration {
     $tokenRoot = Join-Path $Config.paths.toolRoot 'mcp\tokens'
 
     $written = @()
-    $written += Write-JsonFile -Path (Join-Path $agentRoot '.mcp.json') `
-        -Object (New-McpJsonObject -ServerResults $ServerResults -TokenRoot $tokenRoot)
+    $mcpJson = Join-Path $agentRoot '.mcp.json'
+    if (Write-JsonFile -Path $mcpJson `
+            -Object (New-McpJsonObject -ServerResults $ServerResults -TokenRoot $tokenRoot)) {
+        $written += $mcpJson
+    }
 
-    $written += Write-JsonFile -Path (Join-Path $agentRoot '.claude\settings.json') `
-        -Object (New-ClaudeSettingsObject -Config $Config)
+    $settingsJson = Join-Path $agentRoot '.claude\settings.json'
+    if (Write-JsonFile -Path $settingsJson -Object (New-ClaudeSettingsObject -Config $Config)) {
+        $written += $settingsJson
+    }
 
     $claudeMd = Join-Path $agentRoot 'CLAUDE.md'
     $claudeText = New-ClientInstructionText -TemplateRoot $TemplateRoot -Client Claude

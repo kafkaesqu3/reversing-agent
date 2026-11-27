@@ -1056,6 +1056,64 @@ function Get-NativeSseLaunchArgument {
     return $launchArgs
 }
 
+function Update-NativeSseRelease {
+    <#
+    .SYNOPSIS
+        Extracts a verified release zip unless that exact zip is already installed.
+    .DESCRIPTION
+        The SHA-256 of the last zip extracted is recorded beside the install.
+        When it matches and the exe is present, nothing is stopped or written,
+        so a healthy server keeps running through a re-run. Otherwise the
+        running exe is stopped by path first - it holds its own file open, so
+        Expand-Archive -Force would fail with access-denied against it - and
+        any extract error is terminating: Expand-Archive reports a locked file
+        as a non-terminating error, which would otherwise leave a half-replaced
+        release reported as installed. The hash is recorded only after a clean
+        extract.
+    .PARAMETER Name
+        The server name, which is also the exe's base name.
+    .PARAMETER Zip
+        Path to the hash-verified release zip.
+    .PARAMETER InstallDir
+        The server's install directory, which must exist.
+    .EXAMPLE
+        Update-NativeSseRelease -Name pdbsql -Zip $zip -InstallDir 'C:\re\mcp\pdbsql'
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Zip,
+        [Parameter(Mandatory)][string]$InstallDir
+    )
+
+    $marker = Join-Path $InstallDir '.release-sha256'
+    $hash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash
+    $exe = Get-ChildItem -LiteralPath $InstallDir -Filter "$Name.exe" -Recurse -File |
+        Select-Object -First 1
+    $recorded = if (Test-Path -LiteralPath $marker) {
+        (Get-Content -LiteralPath $marker -Raw).Trim()
+    }
+    if ($exe -and $recorded -eq $hash) { return }
+    if (-not $PSCmdlet.ShouldProcess($InstallDir, "Extract '$Zip'")) { return }
+
+    if ($exe) { $null = Stop-ProcessByPath -Path $exe.FullName -Confirm:$false }
+    # -ErrorVariable, not -ErrorAction Stop: the locked-file error comes from a
+    # Remove-Item inside the Archive module, which the caller's preference does
+    # not reliably reach.
+    $extractErrors = $null
+    try {
+        Expand-Archive -LiteralPath $Zip -DestinationPath $InstallDir -Force `
+            -ErrorAction SilentlyContinue -ErrorVariable extractErrors
+    } catch {
+        $extractErrors = @($_)
+    }
+    if ($extractErrors) {
+        throw ("Extracting '$Zip' into '$InstallDir' failed: $($extractErrors[0]) " +
+            "Close anything holding files there (a running $Name.exe) and re-run.")
+    }
+    Set-Content -LiteralPath $marker -Value $hash -Encoding ASCII
+}
+
 function Install-NativeSseServer {
     <#
     .SYNOPSIS
@@ -1067,10 +1125,9 @@ function Install-NativeSseServer {
         spawn a long-running HTTP server, which is the same constraint that
         produced L10 for pyghidra-mcp.
 
-        A running instance holds its own exe file open, so Expand-Archive -Force
-        fails with access-denied against it - it is therefore stopped by path
-        before extracting, the same way Restart-StaleServerTask stops a stale
-        instance before restarting one. Registering compares only the task's
+        Update-NativeSseRelease leaves a current release - and the server running
+        it - untouched, and stops the server only when new bytes must land over
+        its exe. Registering compares only the task's
         action - the launcher path - which never changes, so a rewritten
         launcher would otherwise not reach the running server until the next
         logon; Restart-StaleServerTask and Wait-ServerListening after
@@ -1094,15 +1151,7 @@ function Install-NativeSseServer {
     )
 
     $installDir = Join-Path (Join-Path $Config.paths.toolRoot 'mcp') $Server.name
-    if (-not (Test-Path -LiteralPath $installDir)) {
-        New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-    } else {
-        $running = Get-ChildItem -LiteralPath $installDir -Filter "$($Server.name).exe" `
-            -Recurse -File | Select-Object -First 1
-        if ($running) {
-            Stop-ProcessByPath -Path $running.FullName -Confirm:$false | Out-Null
-        }
-    }
+    $null = New-Item -ItemType Directory -Path $installDir -Force
 
     if ($Server.PSObject.Properties.Name -contains 'projectRoot') {
         $reason = Initialize-GhidraProjectDependency -Server $Server -Inventory $Inventory
@@ -1112,7 +1161,7 @@ function Install-NativeSseServer {
     }
 
     $zip = @((Get-VerifiedRelease -Server $Server -Config $Config).Values)[0]
-    Expand-Archive -LiteralPath $zip -DestinationPath $installDir -Force
+    Update-NativeSseRelease -Name $Server.name -Zip $zip -InstallDir $installDir
 
     $exe = Get-ChildItem -LiteralPath $installDir -Filter "$($Server.name).exe" -Recurse -File |
         Select-Object -First 1

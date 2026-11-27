@@ -179,6 +179,25 @@ Describe 'Write-AgentConfiguration' {
         $second | Should -Be $first
     }
 
+    It 'leaves unchanged JSON files unwritten on a second run' {
+        # Rewriting identical bytes still moves LastWriteTime and logs 'Generated',
+        # so a steady-state re-run looked like it had changed the agent config.
+        Write-AgentConfiguration -Config $Script:GenCfg -ServerResults $Script:GenResults `
+            -TemplateRoot $Script:TplRoot | Out-Null
+        $paths = @('.mcp.json', '.claude\settings.json') |
+            ForEach-Object { Join-Path $Script:GenCfg.paths.agentRoot $_ }
+        $old = [datetime]'2000-01-01'
+        foreach ($p in $paths) { (Get-Item -LiteralPath $p).LastWriteTime = $old }
+        Mock -ModuleName ReAgent.Generate Write-ReAgentLog { }
+
+        Write-AgentConfiguration -Config $Script:GenCfg -ServerResults $Script:GenResults `
+            -TemplateRoot $Script:TplRoot | Out-Null
+
+        foreach ($p in $paths) { (Get-Item -LiteralPath $p).LastWriteTime | Should -Be $old }
+        Should -Invoke -ModuleName ReAgent.Generate Write-ReAgentLog -Times 0 `
+            -ParameterFilter { $Message -like 'Generated*json*' }
+    }
+
     It 'emits .mcp.json that parses and references only allocated ports' {
         Write-AgentConfiguration -Config $Script:GenCfg -ServerResults $Script:GenResults `
             -TemplateRoot $Script:TplRoot | Out-Null
