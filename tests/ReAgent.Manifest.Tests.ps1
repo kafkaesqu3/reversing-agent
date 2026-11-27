@@ -593,7 +593,7 @@ enabled_tools = ["decompile_function"]
 
 Describe 'native-cli-stdio manifest records' {
     BeforeAll {
-        function New-KunaCfgServer {
+        function Get-KunaCfgServer {
             [PSCustomObject]@{
                 name = 'kuna'; enabled = $true; kind = 'native-cli-stdio'; transport = 'stdio'
                 bind = '127.0.0.1'; port = 0; auth = 'none'
@@ -611,7 +611,7 @@ Describe 'native-cli-stdio manifest records' {
             version = 1
             paths = [PSCustomObject]@{ toolRoot = 'C:\re'; agentRoot = 'C:\re\agent'
                 stateRoot = $state }
-            mcpServers = @(New-KunaCfgServer)
+            mcpServers = @(Get-KunaCfgServer)
         }
         Write-TestManifest -StateRoot $state -Servers @(
             @{ name = 'kuna'; kind = 'native-cli-stdio'; status = 'installed'
@@ -628,7 +628,7 @@ Describe 'native-cli-stdio manifest records' {
             paths = [PSCustomObject]@{ stateRoot = $state; agentRoot = (Join-Path $state 'a') }
             mcpServers = @()
         }
-        $with = New-ServerResult -Server (New-KunaCfgServer) -Status 'installed' `
+        $with = New-ServerResult -Server (Get-KunaCfgServer) -Status 'installed' `
             -Details @{ selfTest = @{ Functions = 32 } }
         $plain = New-ServerResult -Server ([PSCustomObject]@{ name = 'p'; kind = 'venv-http'
                 enabled = $true; transport = 'http'; bind = '127.0.0.1'; port = 1; auth = 'none' }) `
