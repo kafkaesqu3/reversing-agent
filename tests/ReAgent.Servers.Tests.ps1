@@ -96,6 +96,8 @@ Describe 'Install-VenvPackage' {
             -UvPath 'uv.exe' -Confirm:$false | Out-Null
         # one 'uv venv', one 'uv pip install'
         Should -Invoke -ModuleName ReAgent.Servers Invoke-CommandLine -Times 2 -Exactly
+        Should -Invoke -ModuleName ReAgent.Servers Invoke-CommandLine -Times 2 -Exactly `
+            -ParameterFilter { $Arguments -contains '--quiet' }
     }
 
     It 'reuses an existing venv rather than recreating it' {
@@ -1683,6 +1685,85 @@ Describe 'Install-LibGhidraExtension' {
         Mock -ModuleName ReAgent.Servers Get-GhidraVersion { '12.1.3' }
         { Install-LibGhidraExtension -ExtensionZip $script:Zip -GhidraRoot $script:GRoot } |
             Should -Throw '*12.1.2*'
+    }
+}
+
+Describe 'build-review-stdio install' {
+    BeforeEach {
+        $script:ReviewCfg = [PSCustomObject]@{ paths = [PSCustomObject]@{
+                toolRoot = Join-Path $TestDrive ('review tools ' + [guid]::NewGuid()) } }
+        $script:ReviewServer = Get-TestServer -Name 'dotnet-build-review' `
+            -Kind 'build-review-stdio' -Transport 'stdio' -Port 0
+        $script:ReviewServer | Add-Member -NotePropertyName source -NotePropertyValue (
+            [PSCustomObject]@{ type = 'pypi'; package = 'mcp'; pin = '2.3.0' })
+        $script:ReviewInventory = [PSCustomObject]@{ Uv = 'uv.exe' }
+        Mock -ModuleName ReAgent.Servers Install-VenvPackage { '2.3.0' }
+        Mock -ModuleName ReAgent.Servers Invoke-CommandLine { $global:LASTEXITCODE = 0 }
+    }
+
+    It 'packages the bundled scripts and publishes the example with the dedicated interpreter' {
+        $r = Install-McpServer -Server $script:ReviewServer -Config $script:ReviewCfg `
+            -Inventory $script:ReviewInventory
+        $r.Status | Should -Be 'installed' -Because $r.Reason
+        $venv = Join-Path $script:ReviewCfg.paths.toolRoot 'mcp\venvs\dotnet-build-review'
+        $root = Join-Path $script:ReviewCfg.paths.toolRoot 'mcp\dotnet-build-review'
+        $python = Join-Path $venv 'Scripts\python.exe'
+        $store = Join-Path $root 'published'
+        $r.Command.Executable | Should -Be $python
+        $r.Command.Arguments | Should -Be @((Join-Path $root 'server.py'), '--store', $store)
+        $r.Version | Should -Be '2.3.0'
+        $files = @('Example.cs', 'publish.py', 'server.py', 'storage.py')
+        (Get-ChildItem -LiteralPath $root -File | Sort-Object Name).Name | Should -Be $files
+        foreach ($file in $files) {
+            $source = Join-Path $PSScriptRoot "..\tools\dotnet-build-review\$file"
+            $target = Join-Path $root $file
+            (Get-FileHash -LiteralPath $target).Hash | Should -Be (Get-FileHash -LiteralPath $source).Hash
+        }
+        Should -Invoke -ModuleName ReAgent.Servers Install-VenvPackage -Exactly -Times 1 `
+            -ParameterFilter { $Package -eq 'mcp' -and $Pin -eq '2.3.0' -and $VenvPath -eq $venv }
+        $expected = @((Join-Path $root 'publish.py'), '--store', $store, '--review', 'example',
+            '--type', 'ReAgent.BuildReview.Arithmetic', '--source', (Join-Path $root 'Example.cs'))
+        Should -Invoke -ModuleName ReAgent.Servers Invoke-CommandLine -Exactly -Times 1 `
+            -ParameterFilter { $FilePath -eq $python -and ($Arguments -join '|') -eq ($expected -join '|') }
+    }
+
+    It 'keeps unchanged files and repairs changed files on rerun' {
+        $r = Install-McpServer -Server $script:ReviewServer -Config $script:ReviewCfg `
+            -Inventory $script:ReviewInventory
+        $r.Status | Should -Be 'installed' -Because $r.Reason
+        $root = Join-Path $script:ReviewCfg.paths.toolRoot 'mcp\dotnet-build-review'
+        $server = Join-Path $root 'server.py'
+        $example = Join-Path $root 'Example.cs'
+        $oldTime = [datetime]::new(2001, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+        [IO.File]::SetLastWriteTimeUtc($server, $oldTime)
+        Set-Content -LiteralPath $example -Value 'stale contents'
+        $r = Install-McpServer -Server $script:ReviewServer -Config $script:ReviewCfg `
+            -Inventory $script:ReviewInventory
+        $r.Status | Should -Be 'installed' -Because $r.Reason
+        [IO.File]::GetLastWriteTimeUtc($server) | Should -Be $oldTime
+        (Get-Content -LiteralPath $example -Raw) | Should -Be (Get-Content -Raw -LiteralPath (
+                Join-Path $PSScriptRoot '..\tools\dotnet-build-review\Example.cs'))
+    }
+
+    It 'reports a failed publisher as an install failure' {
+        Mock -ModuleName ReAgent.Servers Invoke-CommandLine {
+            $global:LASTEXITCODE = 17
+            'Example publication failed'
+        }
+        $r = Install-McpServer -Server $script:ReviewServer -Config $script:ReviewCfg `
+            -Inventory $script:ReviewInventory
+        $r.Status | Should -Be 'failed'
+        $r.Reason | Should -BeLike '*Example publication failed*'
+        $r.Command | Should -BeNullOrEmpty
+    }
+
+    It 'stops before publishing if the dedicated environment lacks the configured SDK' {
+        Mock -ModuleName ReAgent.Servers Install-VenvPackage { '2.2.0' }
+        $r = Install-McpServer -Server $script:ReviewServer -Config $script:ReviewCfg `
+            -Inventory $script:ReviewInventory
+        $r.Status | Should -Be 'failed'
+        $r.Reason | Should -BeLike '*mcp==2.3.0*'
+        Should -Invoke -ModuleName ReAgent.Servers Invoke-CommandLine -Exactly -Times 0
     }
 }
 

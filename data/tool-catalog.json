@@ -132,6 +132,19 @@
         "destructive": []
       }
     },
+    "dotnet-build-review": {
+      "pin": "2.3.0",
+      "toolCount": 2,
+      "tools": ["dotnet_build_info", "dotnet_build_view"],
+      "note": "Captured by Codex with mcp_probe over stdio on 2026-11-26 using the installer in an isolated tool root. The pin is the reader's MCP SDK version.",
+      "classification": {
+        "classifiedBy": "Codex",
+        "classifiedAt": "2026-11-26",
+        "classifiedTools": ["dotnet_build_info", "dotnet_build_view"],
+        "write": [],
+        "destructive": []
+      }
+    },
     "kuna": {
       "pin": "v1.808",
       "toolCount": 12,

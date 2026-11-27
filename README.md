@@ -26,6 +26,7 @@ it does not assume a clean baseline) leaves you with:
 |---|---|---|---|
 | x64dbg (x64/x32) | `duty1g/x64dbg-mcp-server` | HTTP+SSE, `:9094`/`:9095` | One server per architecture — the port is compiled in from pointer width |
 | WinDbg | `svnscha/mcp-windbg` | stdio | Wraps `cdb.exe` from the WinDbg MSIX package |
+| .NET build review | `dotnet-build-review` | stdio | Serves C# and IL for a type published from an operator's C# build |
 | Ghidra | `clearbluejar/pyghidra-mcp` | streamable-http, `:8762` | Default backend; headless |
 | Ghidra (alt) | `LaurieWired/GhidraMCP` | SSE | Installed but disabled — escape hatch, not a default |
 | `ghidrasql` | `0xeb/ghidrasql` | SSE, `:8771` | SQL query layer over a Ghidra project via the LibGhidraHost extension |
@@ -49,6 +50,36 @@ it does not assume a clean baseline) leaves you with:
 Codex supports the STDIO and Streamable HTTP entries. The legacy SSE-only `pdbsql`,
 `ghidrasql`, and disabled `ghidramcp` entries remain available to Claude and are reported as
 skipped for Codex until they gain a supported transport or bridge.
+
+## Reviewing a .NET Framework build
+
+The installer publishes an example named `example` using the .NET Framework compiler and
+FLARE's `dnSpy.Console.exe`. In the installed workspace, ask the static analyst to read
+`ReAgent.BuildReview.Arithmetic.Twice` from that review and the verifier to check its IL.
+Use a different name for your own review because the installer refreshes `example`.
+
+To publish your own source-backed review on the default installation, run the following
+from a directory containing your C# file. Supply additional files with repeated `--source`
+arguments. The in-box C# compiler builds a temporary .NET Framework library with
+`mscorlib`, `System`, and `System.Core`. The publisher renders one type in both
+languages and prints the review name.
+
+```powershell
+& C:\re\mcp\venvs\dotnet-build-review\Scripts\python.exe C:\re\mcp\dotnet-build-review\publish.py `
+    --store C:\re\mcp\dotnet-build-review\published --review calculator `
+    --type Example.Calculator --source .\Calculator.cs
+```
+
+Give the agent the review name (`calculator` in this example). `dotnet_build_info` returns
+the assembly digest and report revision. `dotnet_build_view` reads `csharp` or `il` using
+that revision. Publishing an updated report under the same name invalidates the old revision.
+
+To repeat the publisher, reader, and real stdio acceptance tests on FLARE, run this from
+the repository root.
+
+```powershell
+& C:\re\mcp\venvs\dotnet-build-review\Scripts\python.exe -m unittest discover -s tools/dotnet-build-review/tests -v
+```
 
 ## Codex project workspace
 

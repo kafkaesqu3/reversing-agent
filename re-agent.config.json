@@ -226,6 +226,27 @@
       }
     },
     {
+      "name": "dotnet-build-review",
+      "enabled": true,
+      "kind": "build-review-stdio",
+      "source": {
+        "type": "pypi",
+        "package": "mcp",
+        "pin": "2.3.0"
+      },
+      "transport": "stdio",
+      "bind": "127.0.0.1",
+      "port": 0,
+      "auth": "none",
+      "requiresHostApp": false,
+      "verifyTier": "unattended",
+      "verify": {
+        "tool": "dotnet_build_info",
+        "args": { "review": "example" },
+        "expect": "ReAgent\\.BuildReview\\.Arithmetic"
+      }
+    },
+    {
       "name": "ghidramcp",
       "enabled": false,
       "kind": "gui-plugin-http",
@@ -252,7 +273,7 @@
       "name": "static-analyst",
       "enabled": true,
       "level": "write",
-      "targetServers": ["pyghidra-mcp", "pdbsql", "ghidrasql", "kuna"],
+      "targetServers": ["pyghidra-mcp", "pdbsql", "ghidrasql", "kuna", "dotnet-build-review"],
       "builtinTools": ["Read", "Glob", "Grep"],
       "model": "inherit",
       "disabledReason": ""
@@ -270,7 +291,7 @@
       "name": "verifier",
       "enabled": true,
       "level": "read",
-      "targetServers": ["pyghidra-mcp", "mcp-windbg", "pdbsql", "kuna"],
+      "targetServers": ["pyghidra-mcp", "mcp-windbg", "pdbsql", "kuna", "dotnet-build-review"],
       "builtinTools": ["Read", "Glob", "Grep"],
       "model": "inherit",
       "disabledReason": ""

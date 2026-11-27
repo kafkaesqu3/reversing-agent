@@ -149,14 +149,15 @@ function Install-VenvPackage {
 
     if (-not $PSCmdlet.ShouldProcess($VenvPath, "Install $Package==$Pin")) { return $current }
 
+    # Windows PowerShell 5.1 treats uv's progress on stderr as errors under Stop.
     if (-not (Test-Path -LiteralPath (Get-VenvPython -VenvPath $VenvPath))) {
         Write-ReAgentLog -Level INFO -Message "Creating venv at '$VenvPath'."
-        $null = Invoke-CommandLine -FilePath $UvPath -Arguments @('venv', $VenvPath)
+        $null = Invoke-CommandLine -FilePath $UvPath -Arguments @('venv', '--quiet', $VenvPath)
     }
 
     Write-ReAgentLog -Level INFO -Message "Installing $Package==$Pin into '$VenvPath'."
     $null = Invoke-CommandLine -FilePath $UvPath -Arguments @(
-        'pip', 'install', '--python', (Get-VenvPython -VenvPath $VenvPath), "$Package==$Pin")
+        'pip', 'install', '--quiet', '--python', (Get-VenvPython -VenvPath $VenvPath), "$Package==$Pin")
 
     return (Get-VenvPackageVersion -VenvPath $VenvPath -Package $Package)
 }
@@ -1194,6 +1195,27 @@ function Get-NativeCliLaunchCommand {
     }
 }
 
+function Get-BuildReviewLaunchCommand {
+    <#
+    .SYNOPSIS
+        Builds the launch command for the published build report reader.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][object]$Server, [Parameter(Mandatory)][object]$Config)
+
+    $root = Join-Path $Config.paths.toolRoot "mcp\$($Server.name)"
+    $venv = Get-ServerVenvPath -Config $Config -Name $Server.name
+    return [PSCustomObject]@{
+        Executable = Get-VenvPython -VenvPath $venv
+        Arguments  = @((Join-Path $root 'server.py'), '--store', (Join-Path $root 'published'))
+        Env        = @{}
+    }
+}
+
 function Get-StdioLaunchCommand {
     <#
     .SYNOPSIS
@@ -1225,6 +1247,7 @@ function Get-StdioLaunchCommand {
             return Get-WindbgLaunchCommand -Config $Config -Inventory $Inventory
         }
         'native-cli-stdio' { return Get-NativeCliLaunchCommand -Server $Server -Config $Config }
+        'build-review-stdio' { return Get-BuildReviewLaunchCommand -Server $Server -Config $Config }
         default { return $null }
     }
 }
@@ -1621,6 +1644,60 @@ function Install-NativeCliStdioServer {
     }
 }
 
+function Install-BuildReviewServer {
+    <#
+    .SYNOPSIS
+        Installs the published build report reader and publishes its bundled example.
+    .PARAMETER Server
+        The server's config entry.
+    .PARAMETER Config
+        The parsed configuration object.
+    .PARAMETER Inventory
+        The host inventory, for uv.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object]$Server,
+        [Parameter(Mandatory)][object]$Config,
+        [Parameter(Mandatory)][object]$Inventory
+    )
+
+    if (-not $Inventory.Uv) {
+        return New-ServerResult -Server $Server -Status 'not-installed' -Reason (
+            'uv was not found. The prerequisites phase installs it; re-run.')
+    }
+    $venv = Get-ServerVenvPath -Config $Config -Name $Server.name
+    $package = $Server.source.package
+    $pin = $Server.source.pin
+    $version = Install-VenvPackage -VenvPath $venv -Package $package -Pin $pin -UvPath $Inventory.Uv
+    if ($version -ne $pin) {
+        throw "Expected $package==$pin in '$venv', found '$version'."
+    }
+
+    $root = Join-Path $Config.paths.toolRoot "mcp\$($Server.name)"
+    $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\dotnet-build-review'
+    $null = New-Item -ItemType Directory -Path $root -Force -ErrorAction Stop
+    foreach ($name in @('server.py', 'storage.py', 'publish.py', 'Example.cs')) {
+        $from = Join-Path $source $name
+        $to = Join-Path $root $name
+        $hash = (Get-FileHash -LiteralPath $from -ErrorAction Stop).Hash
+        if (-not (Test-Path -LiteralPath $to -PathType Leaf) -or
+            $hash -ne (Get-FileHash -LiteralPath $to -ErrorAction Stop).Hash) {
+            Copy-Item -LiteralPath $from -Destination $to -Force -ErrorAction Stop
+        }
+    }
+
+    $command = Get-BuildReviewLaunchCommand -Server $Server -Config $Config
+    $publishArgs = @((Join-Path $root 'publish.py'), '--store', (Join-Path $root 'published'),
+        '--review', 'example', '--type', 'ReAgent.BuildReview.Arithmetic',
+        '--source', (Join-Path $root 'Example.cs'))
+    $output = Invoke-CommandLine -FilePath $command.Executable -Arguments $publishArgs -ErrorAction Stop
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not publish the build review example (exit $LASTEXITCODE). $($output -join ' ')"
+    }
+    return New-ServerResult -Server $Server -Status 'installed' -Version $version -Command $command
+}
+
 function Install-McpServer {
     <#
     .SYNOPSIS
@@ -1677,6 +1754,9 @@ function Install-McpServer {
             'native-cli-stdio' {
                 return Install-NativeCliStdioServer -Server $Server -Config $Config `
                     -Inventory $Inventory
+            }
+            'build-review-stdio' {
+                return Install-BuildReviewServer -Server $Server -Config $Config -Inventory $Inventory
             }
             default {
                 return New-ServerResult -Server $Server -Status 'failed' -Reason (

@@ -1,5 +1,11 @@
 # .NET static analysis — design
 
+**Implementation update, 2026-11-26.** The harness now supports source-backed .NET
+Framework build review through FLARE's dnSpy console and the read-only
+`dotnet-build-review` MCP server. Its published C# and IL cover one selected type.
+The general assembly intake and index described below remain proposed.
+[Build review usage](../../../README.md#reviewing-a-net-framework-build)
+
 **Status:** draft, 2026-11-10, awaiting approval. Based on `main` (`d1b4442`), which carries the
 MVP, skills vendoring, agent topology, the SQL query layer, Codex parity, runtime prerequisites
 and the host privacy pre-flight. **The Kuna slice (`2026-10-12-kuna-decompiler-design.md`) is

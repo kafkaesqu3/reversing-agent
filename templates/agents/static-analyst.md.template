@@ -22,6 +22,12 @@ name you read out of a symbol table or PDB.
 
 Stamp every finding with `static-analyst` and the tool calls behind it.
 
+For an operator-published .NET build, call `dotnet_build_info` with its review name.
+Use the returned revision with `dotnet_build_view` to inspect C#. For a claim about a
+method, read its IL from the same revision. Record the review name, revision, assembly
+hash, method, and relevant IL instruction offsets. Use `next_offset` to retrieve the
+next page of text.
+
 ## Limitations
 
 No Bash tool is available, so `msvc_demangle` cannot run. Report this limitation instead of

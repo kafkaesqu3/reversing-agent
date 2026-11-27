@@ -333,7 +333,8 @@ Describe 'the shipped config drives the real modules' {
 
     It 'gives every server a kind the dispatcher can handle' {
         $handled = @('plugin-inproc', 'venv-stdio', 'venv-http',
-            'gui-builtin-http', 'gui-plugin-http', 'native-sse', 'native-cli-stdio')
+            'gui-builtin-http', 'gui-plugin-http', 'native-sse', 'native-cli-stdio',
+            'build-review-stdio')
         foreach ($s in $Script:Cfg.mcpServers) { $handled | Should -Contain $s.kind }
     }
 
@@ -343,6 +344,75 @@ Describe 'the shipped config drives the real modules' {
         $s = New-ClaudeSettingsObject -Config $Script:Cfg
         $s.disabledMcpjsonServers | Should -Contain 'ghidramcp'
         $s.disabledMcpjsonServers.Count | Should -Be 1
+    }
+}
+
+Describe '.NET build review integration' {
+    BeforeEach {
+        $script:ReviewConfig = Get-ReAgentConfig -Path (Join-Path $Script:Root 're-agent.config.json')
+        $script:ReviewConfig.paths.toolRoot = Join-Path $TestDrive 'review tools'
+        $script:ReviewConfig.paths.agentRoot = Join-Path $TestDrive 'review agent project'
+        $script:ReviewConfig.paths.stateRoot = Join-Path $TestDrive 'review state'
+        $script:ReviewServer = $script:ReviewConfig.mcpServers | Where-Object name -eq 'dotnet-build-review'
+    }
+
+    It 'declares the source-backed review as stdio-only' {
+        $script:ReviewServer.enabled | Should -BeTrue
+        $script:ReviewServer.transport = 'http'
+        { Test-ReAgentConfigSchema -Config $script:ReviewConfig } | Should -Throw '*must use transport*stdio*'
+    }
+
+    It 'replays the server command for unattended verification of the example' {
+        $cfg = $script:ReviewConfig
+        $null = New-Item -ItemType Directory -Path $cfg.paths.stateRoot -Force
+        @{ servers = @(@{ name = 'dotnet-build-review'; status = 'installed'; reason = ''; version = '2.3.0' }) } |
+            ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $cfg.paths.stateRoot 'manifest.json')
+        $results = @(Get-RecordedServerResult -Config $cfg -Inventory $null)
+        $python = Join-Path $cfg.paths.toolRoot 'mcp\venvs\dotnet-build-review\Scripts\python.exe'
+        $server = Join-Path $cfg.paths.toolRoot 'mcp\dotnet-build-review\server.py'
+        $store = Join-Path $cfg.paths.toolRoot 'mcp\dotnet-build-review\published'
+        $entry = New-McpServerEntry -Result $results[0] -TokenRoot $cfg.paths.stateRoot
+        $entry.command | Should -Be $python
+        $entry.args | Should -Be @($server, '--store', $store)
+
+        Mock -ModuleName ReAgent.Verify Invoke-McpProbe {
+            [PSCustomObject]@{ ok = $true; toolCount = 2; tools = @('dotnet_build_info', 'dotnet_build_view')
+                call = [PSCustomObject]@{ text = '{"type":"ReAgent.BuildReview.Arithmetic"}'; length = 42 } }
+        }
+        $checks = Get-ServerCheck -Config $cfg -ServerResults $results
+        ($checks | Where-Object Name -eq 'dotnet-build-review live call').Status | Should -Be 'pass'
+        Should -Invoke -ModuleName ReAgent.Verify Invoke-McpProbe -Exactly -Times 1 -ParameterFilter {
+            $PythonPath -eq $python -and ($ProbeArgs -join '|') -eq (
+                "--transport=stdio|--command=$python|--arg=$server|--arg=--store|--arg=$store") -and
+            $Calls.Count -eq 1 -and $Calls[0].tool -eq 'dotnet_build_info' -and $Calls[0].args.review -eq 'example'
+        }
+        $ctx = Get-ServerProbeContext -Config $cfg -Server $script:ReviewServer
+        $ctx.Ok | Should -BeTrue
+        $ctx.PythonPath | Should -Be $python
+        $ctx.ProbeArgs | Should -Contain "--arg=$store"
+    }
+
+    It 'generates only the two build-review grants in both clients' {
+        $dir = Join-Path $TestDrive 'review agents'
+        $catalog = Get-ToolCatalog
+        $null = Write-AgentDefinition -Config $script:ReviewConfig -Catalog $catalog `
+            -RepoRoot $Script:Root -AgentDir $dir
+        $command = Get-StdioLaunchCommand -Server $script:ReviewServer -Config $script:ReviewConfig
+        $result = New-ServerResult -Server $script:ReviewServer -Status installed -Command $command
+        $codex = Write-CodexAgentDefinition -Config $script:ReviewConfig -Catalog $catalog `
+            -ServerResults @($result) -TemplateRoot (Join-Path $Script:Root 'templates')
+        foreach ($name in @('static-analyst', 'verifier')) {
+            $text = Get-Content -Raw -LiteralPath (Join-Path $dir "$name.md")
+            $frontmatter = Get-SkillFrontmatter -Text $text
+            $grants = @($frontmatter.tools -split ',\s*' |
+                    Where-Object { $_ -like 'mcp__dotnet-build-review__*' })
+            $grants | Should -Be @('mcp__dotnet-build-review__dotnet_build_info',
+                'mcp__dotnet-build-review__dotnet_build_view')
+            $codexPath = ($codex | Where-Object Name -eq $name).Path
+            $toml = Get-Content -Raw -LiteralPath $codexPath
+            $toml | Should -Match '(?m)^\[mcp_servers\."dotnet-build-review"\]$'
+            $toml | Should -Match '(?m)^enabled_tools = \["dotnet_build_info","dotnet_build_view"\]$'
+        }
     }
 }
 

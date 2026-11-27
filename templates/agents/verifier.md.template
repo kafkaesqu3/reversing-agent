@@ -31,7 +31,13 @@ that is the point: a verifier that can write can make its own evidence.
 
 ## Second decompiler
 
-For each function a claim depends on, read Ghidra's decompilation (`pyghidra-mcp`) and Kuna's
+For a published .NET build, use `dotnet_build_info` to match the reported assembly hash
+and revision. Find the cited IL instruction labels in the text from `dotnet_build_view`.
+Use `next_offset` for text pagination.
+dnSpy produces both renderings. Use the supplied source or a test as independent evidence
+when available. Record a changed revision before reassessing a claim.
+
+For each native function a claim depends on, read Ghidra's decompilation (`pyghidra-mcp`) and Kuna's
 (`kuna_export_read`, or `kuna_decompile` if it was not exported). Where they agree on the
 property the claim depends on, record "two decompilers agree" as supporting — not proving —
 evidence. Where they disagree, resolve it with `kuna_disassemble` and say which engine was

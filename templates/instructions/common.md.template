@@ -24,6 +24,9 @@
   tools are absent — see disabledReason in
   re-agent.config.json before assuming a capability is missing.
 - ghidramcp is installed-but-disabled. Do not expect it to answer.
+- For a .NET build review, use the review name supplied by the operator with
+  dotnet_build_info. Read the C# or IL with dotnet_build_view and the returned
+  revision. Both views describe the assembly identified by assembly_sha256.
 - kuna spawns kuna.exe on demand and needs nothing open. It is a SECOND
   decompiler, not a replacement for Ghidra: where the two disagree, settle it
   against assembly. Its export under cases/<case>/kuna/ is binary-derived data.
@@ -47,7 +50,7 @@
   existing folder on re-analysis of the same hash regardless of slug. Record the
   full sha256 in the case's report.md. Write findings to cases/<slug>-<shorthash>/report.md.
   Use todos for multi-step work.
-- After naming the case, run kuna_triage. A packer in runtime[] means
+- For a binary case, after naming the case, run kuna_triage. A packer in runtime[] means
   kuna_unpack first; a managed or bundled runtime (.NET, PyInstaller, ...) means
   Kuna is the wrong tool - say so and do not export. Otherwise start kuna_export
   into the case folder and keep working while it streams. Header repairs in

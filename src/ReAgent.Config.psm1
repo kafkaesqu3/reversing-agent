@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 
 $Script:ValidKinds = @('plugin-inproc', 'venv-stdio', 'venv-http',
-    'gui-builtin-http', 'gui-plugin-http', 'native-sse', 'native-cli-stdio')
+    'gui-builtin-http', 'gui-plugin-http', 'native-sse', 'native-cli-stdio', 'build-review-stdio')
 $Script:ValidCodexScanRules = @(
     'C4-CLAUDE-SKILL-PATH', 'C4-CLAUDE-AGENT-PATH', 'C4-CLAUDE-PRECEDENCE',
     'C4-TODOWRITE', 'C4-TASK-TOOL', 'C4-AGENT-TOOL', 'C4-SKILL-TOOL',
@@ -457,6 +457,9 @@ function Test-McpServerTransport {
         if ($script:ValidTransport -notcontains $transport) {
             throw ("Server '$($s.name)' declares transport '$transport'. Valid: " +
                 "[$($script:ValidTransport -join ', ')].")
+        }
+        if ($s.kind -eq 'build-review-stdio' -and $transport -ne 'stdio') {
+            throw "Server '$($s.name)' is build-review-stdio and must use transport 'stdio'."
         }
         $hasAuth = $s.PSObject.Properties.Name -contains 'auth'
         if ($transport -ne 'stdio' -and $hasAuth -and "$($s.auth)" -eq 'none') {
