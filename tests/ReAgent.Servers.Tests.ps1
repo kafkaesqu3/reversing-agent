@@ -1352,6 +1352,77 @@ Describe 'Install-NativeSseServer' {
         Should -Invoke -ModuleName ReAgent.Servers Stop-ProcessByPath -Times 0
     }
 
+    Context 'steady state' {
+        BeforeEach {
+            Mock -ModuleName ReAgent.Servers Resolve-PdbPath {
+                'C:\re\symbols\ntdll.pdb\GUID\ntdll.pdb'
+            }
+            Mock -ModuleName ReAgent.Servers Write-ServerLauncher { $false }
+            Mock -ModuleName ReAgent.Servers Register-ServerScheduledTask { $true }
+            Mock -ModuleName ReAgent.Servers Restart-StaleServerTask { $false }
+            Mock -ModuleName ReAgent.Servers Stop-ProcessByPath { 1 }
+
+            $script:SsRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $script:SsDir = Join-Path $script:SsRoot 'mcp\pdbsql'
+            $null = New-Item -ItemType Directory -Path $script:SsDir -Force
+            $null = New-Item -ItemType File -Path (Join-Path $script:SsDir 'pdbsql.exe') -Force
+            $staging = Join-Path $script:SsRoot 'release'
+            $null = New-Item -ItemType Directory -Path $staging -Force
+            'new' | Set-Content -LiteralPath (Join-Path $staging 'pdbsql.exe')
+            $script:SsZip = Join-Path $script:SsRoot 'pdbsql.zip'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::CreateFromDirectory($staging, $script:SsZip)
+            $zipPath = $script:SsZip
+            Mock -ModuleName ReAgent.Servers Get-VerifiedRelease { @{ 'x.zip' = $zipPath } }.GetNewClosure()
+            $script:SsMarker = Join-Path $script:SsDir '.release-sha256'
+            $script:SsCfg = [PSCustomObject]@{
+                paths = [PSCustomObject]@{ toolRoot = $script:SsRoot
+                    symbolCache = 'C:\re\symbols' }
+            }
+        }
+
+        It 'neither stops the server nor re-extracts when the installed release is current' {
+            # Stopping a healthy server on every run took it offline mid-install and made
+            # the extract race its file handle ('Access to the path is denied').
+            (Get-FileHash -LiteralPath $script:SsZip -Algorithm SHA256).Hash |
+                Set-Content -LiteralPath $script:SsMarker
+            Mock -ModuleName ReAgent.Servers Expand-Archive { throw 'should not extract' }
+
+            $r = Install-NativeSseServer -Server $script:SseSrv -Config $script:SsCfg `
+                -Inventory ([PSCustomObject]@{})
+
+            $r.Status | Should -Be 'installed'
+            Should -Invoke -ModuleName ReAgent.Servers Stop-ProcessByPath -Times 0
+            Should -Invoke -ModuleName ReAgent.Servers Expand-Archive -Times 0
+        }
+
+        It 're-extracts and records the release when the recorded hash differs' {
+            'stale' | Set-Content -LiteralPath $script:SsMarker
+
+            $r = Install-NativeSseServer -Server $script:SseSrv -Config $script:SsCfg `
+                -Inventory ([PSCustomObject]@{})
+
+            $r.Status | Should -Be 'installed'
+            Should -Invoke -ModuleName ReAgent.Servers Stop-ProcessByPath -Times 1 -Exactly
+            (Get-Content -LiteralPath (Join-Path $script:SsDir 'pdbsql.exe') -Raw).Trim() |
+                Should -Be 'new'
+            (Get-Content -LiteralPath $script:SsMarker -Raw).Trim() |
+                Should -Be (Get-FileHash -LiteralPath $script:SsZip -Algorithm SHA256).Hash
+        }
+
+        It 'fails and records nothing when extraction reports an error' {
+            # Expand-Archive reports a locked file as a non-terminating error; letting it
+            # pass would report 'installed' over a half-replaced release.
+            Mock -ModuleName ReAgent.Servers Expand-Archive {
+                Write-Error 'Access to the path is denied.'
+            }
+
+            { Install-NativeSseServer -Server $script:SseSrv -Config $script:SsCfg `
+                    -Inventory ([PSCustomObject]@{}) } | Should -Throw '*Access to the path*'
+            Test-Path -LiteralPath $script:SsMarker | Should -BeFalse
+        }
+    }
+
     It 'restarts the task and waits for the port when the task was stale' {
         Mock -ModuleName ReAgent.Servers Resolve-PdbPath {
             'C:\re\symbols\ntdll.pdb\GUID\ntdll.pdb'
